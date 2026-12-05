@@ -20,14 +20,14 @@ from pathlib import Path
 import geopandas as gpd
 
 sys.path.insert(0, str(Path(__file__).parent))
-from comum import SAIDA, era5_fogo  # noqa: E402
+from comum import CASOS, SAIDA, era5_fogo  # noqa: E402
 
 log = logging.getLogger("validacao.meteo")
 
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    casos = gpd.read_file(SAIDA / "casos.gpkg", layer="eixos")
+    casos = gpd.read_file(CASOS, layer="eixos")
     for nome, g in casos.groupby("fname"):
         c = g.to_crs("EPSG:4326").geometry.union_all().centroid
         inicio = g["t_ini"].min().date()

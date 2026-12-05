@@ -30,7 +30,7 @@ import rasterio
 from rasterio.windows import from_bounds
 
 sys.path.insert(0, str(Path(__file__).parent))
-from comum import LANDSCAPE, SAIDA, angulo_diff, horas_era5, le_era5  # noqa: E402
+from comum import CASOS, LANDSCAPE, SAIDA, angulo_diff, horas_era5, le_era5  # noqa: E402
 
 DESFASAMENTOS_H = range(-3, 4)
 LADO_RELEVO_M = 5000.0
@@ -55,7 +55,7 @@ def vento_intervalo(horas, t0, t1):
 
 
 def main() -> None:
-    casos = gpd.read_file(SAIDA / "casos.gpkg", layer="eixos")
+    casos = gpd.read_file(CASOS, layer="eixos")
     casos["t_ini"] = pd.to_datetime(casos["t_ini"])
     casos["t_fim"] = pd.to_datetime(casos["t_fim"])
     fase1 = pd.read_csv(SAIDA / "ros_landscape.csv")[["id", "dir_prevista", "ros_obs_m_min"]]

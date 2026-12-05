@@ -47,7 +47,7 @@ from rasterio.transform import rowcol
 
 sys.path.insert(0, str(Path(__file__).parent))
 from comum import (  # noqa: E402
-    FUEL_MODELS_CSV, LANDSCAPE, SAIDA, angulo_diff, horas_era5, le_era5, p180,
+    FUEL_MODELS_CSV, LANDSCAPE, CASOS, SAIDA, angulo_diff, horas_era5, le_era5, p180,
 )
 
 from fogos_triage.crown_fire import crown_fire  # noqa: E402
@@ -318,7 +318,7 @@ def main() -> None:
         from combustivel_2015 import fonte_combustivel_2015
         fonte = fonte_combustivel_2015()
 
-    casos = gpd.read_file(SAIDA / "casos.gpkg", layer="eixos")
+    casos = gpd.read_file(CASOS, layer="eixos")
     casos["t_ini"] = pd.to_datetime(casos["t_ini"])
     casos["t_fim"] = pd.to_datetime(casos["t_fim"])
     if args.limite:

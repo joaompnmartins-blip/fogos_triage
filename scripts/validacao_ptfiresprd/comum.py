@@ -25,14 +25,22 @@ log = logging.getLogger("validacao")
 RAIZ = Path(__file__).resolve().parents[2]
 DATASET = RAIZ / "PT-FireSprd_v0.08"
 L2_SHP = DATASET / "L2_FireBehavior" / "PT-FireSprd_L2_FireBehavior.shp"
-LANDSCAPE = RAIZ / "data" / "landscape_pt" / "Landscape_PT_2026_v2_cog.tif"
+# Landscape de produção (Railway alto_minho/portugal). Decisão de
+# 2026-12-04: todas as validações usam o mesmo landscape que a aplicação.
+# Os resultados com o Landscape_PT_2026_v2_cog.tif ficaram em validacao_out/.
+LANDSCAPE = RAIZ / "data" / "landscape_pt" / "Landscape_COS_2025_cog.tif"
 FUEL_MODELS_CSV = RAIZ / "data" / "fuel_models_pt.csv"
 COS2015 = RAIZ / "data" / "COS2015v2-S1.gpkg"
 EQUIVALENCIAS = RAIZ / "data" / "Equivalencia_COS2018_ModelosCombustivel.xlsx"
 AREAS_ARDIDAS = RAIZ / "data" / "AA_2015_2024"
 
-SAIDA = RAIZ / "validacao_out"
-CACHE_METEO = SAIDA / "cache_era5"
+# Entradas partilhadas (casos e meteo ERA5) ficam na raiz das saídas; os
+# resultados de cada landscape numa pasta própria.
+SAIDA_BASE = RAIZ / "validacao_out"
+SAIDA = SAIDA_BASE / "cos2025"
+CASOS = SAIDA_BASE / "casos.gpkg"
+CACHE_METEO = SAIDA_BASE / "cache_era5"
+SAIDA.mkdir(parents=True, exist_ok=True)
 
 # CRS do landscape, da COS e das áreas ardidas. O PT-FireSprd vem em
 # UTM 29N (EPSG:32629) e é reprojetado para este à entrada.

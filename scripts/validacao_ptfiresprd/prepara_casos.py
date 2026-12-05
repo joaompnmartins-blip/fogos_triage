@@ -34,7 +34,7 @@ from shapely.geometry import LineString, Point
 from shapely.ops import nearest_points
 
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).parent))
-from comum import QC_MINIMO, SAIDA, angulo_diff, le_l2  # noqa: E402
+from comum import CASOS, QC_MINIMO, SAIDA, angulo_diff, le_l2  # noqa: E402
 
 log = logging.getLogger("validacao.casos")
 
@@ -113,7 +113,7 @@ def main() -> None:
     casos["erro_dir"] = angulo_diff(casos["dir_eixo"], casos["spdir_obs"])
 
     SAIDA.mkdir(exist_ok=True)
-    casos.to_file(SAIDA / "casos.gpkg", layer="eixos", driver="GPKG")
+    casos.to_file(CASOS, layer="eixos", driver="GPKG")
 
     log.info("Casos com eixo: %d (%d fogos). Falhas: %s",
              len(casos), casos["fname"].nunique(), falhas)
