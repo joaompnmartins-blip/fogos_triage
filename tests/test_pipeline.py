@@ -9,8 +9,7 @@ Simula 3 ocorrências em condições típicas:
 import sys
 import os
 import warnings
-sys.path.insert(0, "/home/claude/fogos_triage/src")
-sys.path.insert(0, "/home/claude/fire_models_pt")
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]) + "/src")
 
 # silenciar warnings do fallback durante o teste
 warnings.filterwarnings("ignore", category=RuntimeWarning)
@@ -24,7 +23,7 @@ from fogos_triage.weather import derive_fire_weather
 
 
 # Carregar modelos PT
-fuel_models = load_fuel_models_csv("/home/claude/fire_models_pt/data/fuel_models_pt.csv")
+fuel_models = load_fuel_models_csv(str(__import__("pathlib").Path(__file__).resolve().parents[1]) + "/data/fuel_models_pt.csv")
 print(f"Carregados {len(fuel_models)} modelos PT")
 print()
 

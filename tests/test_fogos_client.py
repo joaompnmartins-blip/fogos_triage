@@ -1,7 +1,7 @@
 """Teste do cliente fogos.pt contra a API real."""
 import asyncio
 import sys
-sys.path.insert(0, "/home/claude/fogos_triage/src")
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]) + "/src")
 
 from fogos_triage.ingestion.fogos_client import fetch_fires, NaturezaCode, StatusCode
 

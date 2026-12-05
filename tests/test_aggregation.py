@@ -1,13 +1,13 @@
 """Diagnóstico da agregação multifuel para os modelos PT."""
 import sys
-sys.path.insert(0, "/home/claude/fogos_triage/src")
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]) + "/src")
 import warnings
 warnings.filterwarnings("ignore", category=RuntimeWarning)
 
 from fogos_triage.fuel_models import load_fuel_models_csv
 from fogos_triage.engine import aggregate_multifuel
 
-models = load_fuel_models_csv("/home/claude/fire_models_pt/data/fuel_models_pt.csv")
+models = load_fuel_models_csv(str(__import__("pathlib").Path(__file__).resolve().parents[1]) + "/data/fuel_models_pt.csv")
 
 # Humidades típicas verão moderado
 m1h, m10h, m100h = 0.10, 0.11, 0.12

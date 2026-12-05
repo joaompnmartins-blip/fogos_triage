@@ -9,7 +9,7 @@ Em produção (Railway/local) o curl_cffi consegue aceder normalmente.
 """
 import json
 import sys
-sys.path.insert(0, "/home/claude/fogos_triage/src")
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]) + "/src")
 
 from fogos_triage.ingestion.fogos_client import (
     FogosFire, NaturezaCode, StatusCode,

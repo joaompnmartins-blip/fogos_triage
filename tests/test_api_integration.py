@@ -8,13 +8,13 @@ import os
 import sys
 from datetime import datetime, timezone
 
-sys.path.insert(0, "/home/claude/fogos_triage/src")
-sys.path.insert(0, "/home/claude/fogos_triage")
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]) + "/src")
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]))
 
 os.environ["DATABASE_URL"] = "postgresql://fake:fake@localhost/fake"
 os.environ["API_KEYS"] = "test-key-123,other-key"
 os.environ["REQUIRE_AUTH"] = "true"
-os.environ["FUEL_MODELS_CSV"] = "/home/claude/fire_models_pt/data/fuel_models_pt.csv"
+os.environ["FUEL_MODELS_CSV"] = str(__import__("pathlib").Path(__file__).resolve().parents[1]) + "/data/fuel_models_pt.csv"
 
 from unittest.mock import AsyncMock, MagicMock
 
