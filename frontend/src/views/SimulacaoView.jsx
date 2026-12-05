@@ -359,6 +359,13 @@ export default function SimulacaoView({ apiKey, theme }) {
           </div>
         )}
 
+        {result && result.meta.stopped && (
+          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--warn)' }}>
+            Propagação parada às {fmtDateTime(result.meta.stopped.at)}: a ocorrência passou a
+            Em Resolução ({fmt(result.meta.duration_h, 1)} h de {fmt(result.meta.stopped.duration_requested_h, 0)} h pedidas).
+          </div>
+        )}
+
         {result && <ResultsTable perimeters={result.perimeters} weatherHourly={result.weather_hourly} />}
 
         {result && (

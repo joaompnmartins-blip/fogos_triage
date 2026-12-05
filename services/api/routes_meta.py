@@ -142,6 +142,13 @@ async def create_simulation(
         wind_speed = payload.wind_speed_ms or occ["wind_speed_ms"] or 3.0
         wind_dir = payload.wind_direction_deg or occ["wind_direction_deg"] or 0.0
 
+        historico = await conn.fetch(
+            """SELECT snapshot_at, status_code
+               FROM occurrence_history WHERE fire_id = $1 ORDER BY snapshot_at""",
+            payload.fire_id,
+        )
+        duration_h, paragem = _paragem(payload, historico)
+
         job_id = str(uuid.uuid4())
         await conn.execute(
             """
@@ -150,7 +157,7 @@ async def create_simulation(
             )
             VALUES ($1, $2, $3, $4, 'pending')
             """,
-            job_id, payload.fire_id, payload.duration_h, payload.model_dump(),
+            job_id, payload.fire_id, duration_h, payload.model_dump(),
         )
         now = datetime.now(timezone.utc)
 
@@ -169,7 +176,7 @@ async def create_simulation(
         fm_100h=occ["fuel_moisture_100h_pct"],
         fm_live_h=occ["fuel_moisture_live_h_pct"],
         fm_live_w=occ["fuel_moisture_live_w_pct"],
-        duration_h=payload.duration_h,
+        duration_h=duration_h,
         bbox_km=payload.bbox_km or 15.0,
         landscape_dir=config.landscape_dir,
         landscape_file=config.landscape_file,
@@ -179,6 +186,7 @@ async def create_simulation(
         fuel_moisture_table_text=payload.fuel_moisture_table_text,
         start_time=payload.start_time,
         use_windninja=payload.use_windninja,
+        paragem=paragem,
     ))
 
     return SimulationJob(
@@ -186,8 +194,52 @@ async def create_simulation(
         fire_id=payload.fire_id,
         status="pending",
         requested_at=now,
-        duration_h=payload.duration_h,
+        duration_h=duration_h,
     )
+
+
+def _paragem(payload: SimulationRequest, historico) -> tuple:
+    """Duração efetiva e nota de paragem.
+
+    A propagação para quando a ocorrência passa a "Em Resolução" (ou
+    Conclusão/Vigilância) na fogos.pt, se isso acontecer dentro da janela
+    pedida — simular para lá disso é simular o rescaldo (Fase 0 do
+    SIMULATION_COMBATE_NOITE_PLAN.md). Com um Weather Stream, a linha do
+    tempo é a do ficheiro e não a real, por isso não há paragem.
+    """
+    from fogos_triage.paragem import hora_dominado
+    from fogos_triage.solar import lisboa_para_utc
+
+    duration_h = payload.duration_h
+    paragem = None
+    if payload.weather_stream_text or not historico:
+        return duration_h, paragem
+    if payload.start_time is None:
+        inicio = datetime.now(timezone.utc)
+    elif payload.start_time.tzinfo is None:
+        inicio = lisboa_para_utc(payload.start_time)
+    else:
+        inicio = payload.start_time.astimezone(timezone.utc)
+
+    dominado = hora_dominado([(r["snapshot_at"], r["status_code"]) for r in historico], inicio)
+    if dominado is not None:
+        h = (dominado - inicio).total_seconds() / 3600.0
+        if h < 0.25:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "A ocorrência já estava dominada (Em Resolução/Conclusão/"
+                    "Vigilância) à hora de início pedida — escolha um início anterior"
+                ),
+            )
+        if h < duration_h:
+            paragem = {
+                "reason": "em_resolucao",
+                "at": dominado.isoformat(),
+                "duration_requested_h": duration_h,
+            }
+            duration_h = round(h, 3)
+    return duration_h, paragem
 
 
 @router_jobs.get(
@@ -253,6 +305,7 @@ async def _run_and_update(
     fuel_moisture_table_text: Optional[str] = None,
     start_time: Optional[datetime] = None,
     use_windninja: bool = False,
+    paragem: Optional[dict] = None,
 ):
     """Task em background: corre simulação e grava resultado no DB."""
     async with pool.acquire() as conn:
@@ -460,6 +513,10 @@ async def _run_and_update(
             bbox_km=bbox_km, fuel_moisture_table=fuel_moisture_table,
             wind_fields=wind_fields, **rasters_kwargs,
         )
+        # Paragem por o fogo ter passado a "Em Resolução" — o frontend deve
+        # dizê-lo, senão o utilizador vê menos horas do que pediu sem saber
+        # porquê. None = correu a duração pedida.
+        result["meta"]["stopped"] = paragem
         result["meta"]["use_gusts"] = use_gusts and not weather_stream_text
         # Distinto de wind_field_source: diz se foi PEDIDO, para o frontend
         # poder avisar quando foi pedido e não foi cumprido.
