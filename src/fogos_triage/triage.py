@@ -335,10 +335,14 @@ def _check_crown(
     e distância máxima de projeção (Albini, ver spotting.py) de um cenário.
 
     Independente por cenário — vento de rajada pode cruzar o limiar de
-    copas mesmo quando o vento sustentado não cruza. Com copa a arder, a
-    velocidade, a intensidade e a chama do cenário passam a ser as do fogo
-    de copas (e com elas a categoria de severidade); as de superfície ficam
-    em `surface_*`."""
+    copas mesmo quando o vento sustentado não cruza.
+
+    **Só aviso.** O copado do landscape de produção não é fiável (CBD
+    constante por modelo, copa em píxeis sem cobertura, CBH ~0.9 m — ver
+    COPADO_PLAN.md). Por isso o fogo de copas marca o `fire_type` e preenche
+    os campos `crown_*`, mas a velocidade, a intensidade, a chama e a
+    severidade do cenário continuam as de superfície. As projeções são as do
+    fogo de superfície."""
     if pred.fireline_intensity_kw_m <= 0:
         return pred
     u20 = _vento_20ft(wx)
@@ -352,18 +356,13 @@ def _check_crown(
     if copa.fire_type in (FireType.TORCHING, FireType.CROWNING):
         tipo = "ativo" if copa.fire_type == FireType.CROWNING else "passivo"
         notes.append(
-            f"Fogo de copas {tipo} ({nome}): I_crítica {copa.critical_intensity_kw_m:.0f} kW/m, "
-            f"copa ardida {100 * copa.crown_fraction_burned:.0f}%, "
-            f"ROS {pred.ros_m_per_min:.1f} → {copa.ros_m_per_min:.1f} m/min"
+            f"Aviso: condições para fogo de copas {tipo} ({nome}) — I_crítica "
+            f"{copa.critical_intensity_kw_m:.0f} kW/m, ROS de copas {copa.ros_m_per_min:.1f} m/min; "
+            f"não aplicado à ROS/intensidade (copado do landscape por validar)"
         )
         pred = replace(
             pred,
             fire_type=copa.fire_type,
-            surface_ros_m_per_min=pred.ros_m_per_min,
-            surface_fireline_intensity_kw_m=pred.fireline_intensity_kw_m,
-            ros_m_per_min=copa.ros_m_per_min,
-            fireline_intensity_kw_m=copa.fireline_intensity_kw_m,
-            flame_length_m=copa.flame_length_m,
             crown_ros_m_per_min=copa.crown_ros_m_per_min,
             crown_fraction_burned=copa.crown_fraction_burned,
             crown_critical_intensity_kw_m=copa.critical_intensity_kw_m,
@@ -372,16 +371,15 @@ def _check_crown(
         pred = replace(pred, crown_critical_intensity_kw_m=copa.critical_intensity_kw_m)
 
     proj = distancia_maxima_projecao(
-        pred.surface_fireline_intensity_kw_m or pred.fireline_intensity_kw_m,
         pred.fireline_intensity_kw_m,
-        pred.fire_type == FireType.CROWNING,
+        pred.fireline_intensity_kw_m,
+        False,
         u20, terrain.stand_height_m, terrain.canopy_cover_pct,
     )
     if proj.distance_m > 0:
         pred = replace(pred, spotting_distance_m=proj.distance_m, spotting_source=proj.source)
         if proj.distance_m >= 100:
-            origem = "copas ativas" if proj.source == "copas_ativas" else "fogo de superfície"
-            notes.append(f"Projeções possíveis até ~{proj.distance_m:.0f} m ({nome}, {origem}, Albini)")
+            notes.append(f"Projeções possíveis até ~{proj.distance_m:.0f} m ({nome}, fogo de superfície, Albini)")
     return pred
 
 

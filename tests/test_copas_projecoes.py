@@ -97,6 +97,33 @@ def test_copas_passivo_cfb_entre_0_e_1():
     assert r.ros_m_per_min >= 8.0
 
 
+def test_triagem_copas_so_aviso():
+    """Na triagem o fogo de copas é só aviso: marca o tipo e os campos
+    crown_*, mas a ROS, a FLI e a chama ficam as de superfície."""
+    from datetime import datetime
+    from fogos_triage.schemas import FireBehaviorPrediction, TerrainConditions, WeatherConditions
+    from fogos_triage.triage import _check_crown
+    sup = FireBehaviorPrediction(
+        scenario="central", ros_m_per_min=20.0, fireline_intensity_kw_m=3000.0,
+        flame_length_m=3.1, heat_per_unit_area_kj_m2=9000.0, reaction_intensity_kw_m2=500.0,
+        direction_max_spread_deg=90.0, effective_wind_ms=6.0,
+    )
+    ter = TerrainConditions(elevation_m=300, slope_fraction=0.1, slope_degrees=6, aspect_degrees=180,
+                            fuel_model_num=227, stand_height_m=12.0, canopy_cover_pct=70.0,
+                            canopy_base_height_m=2.0, canopy_bulk_density_kg_m3=0.2)
+    wx = WeatherConditions(timestamp=datetime(2026, 8, 1, 15), temperature_c=35, relative_humidity_pct=15,
+                           wind_speed_10m_ms=10.0, wind_gust_10m_ms=15.0, wind_direction_deg=0,
+                           precipitation_mm_24h=0, cloud_cover_pct=0, fuel_moisture_1h_pct=5.0)
+    notas = []
+    r = _check_crown(sup, ter, wx, notas)
+    assert r.fire_type in (FireType.TORCHING, FireType.CROWNING), r.fire_type
+    assert r.crown_ros_m_per_min and r.crown_ros_m_per_min > 0
+    assert (r.ros_m_per_min, r.fireline_intensity_kw_m, r.flame_length_m) == (20.0, 3000.0, 3.1)
+    assert r.surface_ros_m_per_min is None
+    assert r.spotting_source in (None, "superficie")
+    assert any(n.startswith("Aviso: condições para fogo de copas") for n in notas), notas
+
+
 if __name__ == "__main__":
     falhas = 0
     for nome, f in list(globals().items()):
