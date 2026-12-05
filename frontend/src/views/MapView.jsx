@@ -202,7 +202,8 @@ export default function MapView({ apiKey, theme }) {
               <span style="color:${pColor};font-weight:500">${category ?? '—'} ${pLabel}</span>
             </div>
             <div style="color:#8ab08a">${loc || p.parish || '—'}</div>
-            <div style="color:#4d6650;font-size:10px;margin-top:2px">Chama ${flame}</div>
+            <div style="color:#4d6650;font-size:10px;margin-top:2px">Chama ${flame}${p.extinction_class != null && p.extinction_class !== 'null' ? ` · Extinção classe ${p.extinction_class}` : ''}</div>
+            ${String(p.coord_provisional) === 'true' ? '<div style="color:#F9A307;font-size:10px">Triagem provisória — coordenada por confirmar</div>' : ''}
           </div>
         `)
         .addTo(map)

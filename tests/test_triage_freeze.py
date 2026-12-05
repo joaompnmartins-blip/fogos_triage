@@ -96,6 +96,13 @@ def main():
           asyncio.run(repo_com({"latitude": None, "longitude": None}).needs_triage("x", LAT, LON)),
           False)
 
+    print("\ntriage_state (worker: 'none' → 1.ª triagem provisória, 'moved' → re-triagem):")
+    check("sem triagem -> none", asyncio.run(repo_com(None).triage_state("x", LAT, LON)), "none")
+    check("mesma coordenada -> frozen",
+          asyncio.run(repo_com({"latitude": LAT, "longitude": LON}).triage_state("x", LAT, LON)), "frozen")
+    check("deslocada ~500m -> moved",
+          asyncio.run(repo_com({"latitude": LAT, "longitude": LON}).triage_state("x", lat_longe, LON)), "moved")
+
     print("\n_distance_m:")
     d = _distance_m(LAT, LON, LAT + 1 / 111_320, LON)
     check(f"1/111320 grau de latitude ~ 1m (deu {d:.3f}m)", abs(d - 1.0) < 0.05, True)

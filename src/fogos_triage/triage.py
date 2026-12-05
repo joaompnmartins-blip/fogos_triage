@@ -26,7 +26,13 @@ from .spotting import distancia_maxima_projecao
 from .weather import WIND_10M_TO_20FT, derive_fire_weather
 
 
-NEIGHBOURHOOD_RADIUS_M = 50.0
+# Raio da vizinhança onde se escolhe o combustível dominante (maioria
+# simples, não combustíveis incluídos). 300 m e não 50 m: contra o SGIF
+# 2026, na coordenada final, a maioria a 300 m deu AUC 0.81 para fogos
+# ≥ 100 ha (0.75 a 50 m), com mais recall e menos alertas. A 50 m a escolha
+# é demasiado local (estrada, casa ao lado). Amostragem a 30 m (~315
+# píxeis). Ver VALIDACAO_TRIAGEM_SGIF_2026.md.
+NEIGHBOURHOOD_RADIUS_M = 300.0
 
 _DEFAULT_TERRAIN = TerrainConditions(
     elevation_m=0.0, slope_fraction=0.0, slope_degrees=0.0,

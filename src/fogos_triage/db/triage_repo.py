@@ -25,11 +25,22 @@ class TriageResultRepository:
             raise ImportError("asyncpg é necessário")
         self.pool = pool
 
-    async def save(self, result: TriageResult) -> int:
+    async def save(
+        self,
+        result: TriageResult,
+        coord_provisional: Optional[bool] = None,
+        triage_trigger: Optional[str] = None,
+        occurrence_status_code: Optional[int] = None,
+        fogos_coords_flag: Optional[bool] = None,
+    ) -> int:
         """
         Guarda um resultado de triagem.
         Marca os anteriores como is_latest=FALSE.
         Devolve o id da nova linha.
+
+        `coord_provisional`, `triage_trigger`, `occurrence_status_code` e
+        `fogos_coords_flag`: contexto da triagem (migração 007), dado pelo
+        worker.
         """
         central = result.central_prediction
         scenarios_json = [_prediction_to_dict(p) for p in result.predictions]
@@ -60,12 +71,15 @@ class TriageResultRepository:
                         fuel_moisture_1h_pct, fuel_moisture_10h_pct,
                         fuel_moisture_100h_pct, fuel_moisture_live_h_pct,
                         fuel_moisture_live_w_pct, notes,
-                        latitude, longitude
+                        latitude, longitude,
+                        coord_provisional, triage_trigger,
+                        occurrence_status_code, fogos_coords_flag
                     )
                     VALUES (
                         $1, $2, $3, $4, $5, $6, $7, $8, $9,
                         $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,
-                        $20, $21, $22, $23, $24, $25, $26, $27
+                        $20, $21, $22, $23, $24, $25, $26, $27,
+                        $28, $29, $30, $31
                     )
                     RETURNING id
                     """,
@@ -99,6 +113,10 @@ class TriageResultRepository:
                     # OccurrenceRepository.needs_triage e migração 006.
                     result.occurrence.latitude,
                     result.occurrence.longitude,
+                    coord_provisional,
+                    triage_trigger,
+                    occurrence_status_code,
+                    fogos_coords_flag,
                 )
                 return row["id"]
 

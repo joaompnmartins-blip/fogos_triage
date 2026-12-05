@@ -13,6 +13,8 @@ from typing import Optional
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from fogos_triage.extincao import classe_extincao
+from fogos_triage.extincao import descricao as descricao_extincao
 from fogos_triage.severity import SEVERITY_TABLE, classify_severity, severity_info
 
 from .deps import get_pool, require_api_key
@@ -62,6 +64,13 @@ def _decode_cursor(cursor: str) -> tuple[float, str]:
         raise HTTPException(status_code=400, detail="Cursor inválido")
 
 
+def _extincao(fli_kw_m: float) -> dict:
+    """Classe de capacidade de extinção de Alexander pela FLI do cenário."""
+    c = classe_extincao(fli_kw_m or 0.0)
+    nome, texto = descricao_extincao(c)
+    return {"extinction_class": c, "extinction_label": nome, "extinction_text": texto}
+
+
 def _row_to_list_item(row: asyncpg.Record) -> FireListItem:
     """Converte uma linha da view active_fires_with_triage em FireListItem."""
     triage = None
@@ -77,6 +86,7 @@ def _row_to_list_item(row: asyncpg.Record) -> FireListItem:
             direction_max_spread_deg=row.get("central_direction_deg") or 0.0,
             severity_category=central_category,
             control_description=central_control,
+            **_extincao(row["central_fireline_intensity_kw_m"] or 0.0),
         )
         triage = TriageSummary(
             priority_class=row["priority_class"],
@@ -85,6 +95,7 @@ def _row_to_list_item(row: asyncpg.Record) -> FireListItem:
             computed_at=row["triage_computed_at"],
             central=central,
             notes=[],
+            coord_provisional=row.get("coord_provisional"),
         )
 
     return FireListItem(
@@ -171,7 +182,10 @@ async def list_fires(
     params.append(limit + 1)  # pedir um a mais para saber se há próxima página
 
     query = f"""
-        SELECT * FROM active_fires_with_triage
+        SELECT v.*,
+               (SELECT t.coord_provisional FROM triage_results t
+                WHERE t.fire_id = v.fire_id AND t.is_latest = TRUE) AS coord_provisional
+        FROM active_fires_with_triage v
         {where_clause}
         ORDER BY priority_score DESC NULLS LAST, fire_id ASC
         LIMIT ${len(params)}
@@ -235,7 +249,8 @@ async def fires_within_bbox(
                o.status_code, o.status_name,
                o.operatives, o.vehicles, o.aerial,
                t.priority_class, t.priority_score,
-               t.central_flame_length_m, t.central_fire_type
+               t.central_flame_length_m, t.central_fire_type,
+               t.central_fireline_intensity_kw_m, t.coord_provisional
         FROM occurrences o
         LEFT JOIN triage_results t ON t.fire_id = o.fire_id AND t.is_latest = TRUE
         WHERE {where_clause}
@@ -264,6 +279,9 @@ async def fires_within_bbox(
                 "priority_score": r["priority_score"],
                 "flame_length_m": r["central_flame_length_m"],
                 "fire_type": r["central_fire_type"],
+                "coord_provisional": r["coord_provisional"],
+                "extinction_class": (classe_extincao(r["central_fireline_intensity_kw_m"] or 0.0)
+                                     if r["priority_class"] is not None else None),
             },
         )
         for r in rows
@@ -341,6 +359,7 @@ async def get_fire_detail(
                 surface_fireline_intensity_kw_m=s.get("surface_fireline_intensity_kw_m"),
                 spotting_distance_m=s.get("spotting_distance_m"),
                 spotting_source=s.get("spotting_source"),
+                **_extincao(s["fireline_intensity_kw_m"]),
             ))
 
         ws_ms = wx["wind_speed_ms"] if wx else None
@@ -389,6 +408,8 @@ async def get_fire_detail(
             fuel_moisture_live_w_pct=tri.get("fuel_moisture_live_w_pct"),
             scenarios=scenarios,
             notes=tri["notes"] or [],
+            coord_provisional=tri.get("coord_provisional"),
+            triage_trigger=tri.get("triage_trigger"),
         )
 
     return FireDetailResponse(

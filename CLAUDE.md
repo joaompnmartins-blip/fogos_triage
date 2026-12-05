@@ -128,7 +128,11 @@ pode estar a 15-20 km). A função `fogos_weather_to_conditions` em
 - `test_pipeline.py`, `test_aggregation.py` — motor de fogo (sem Postgres)
 - `test_parser_offline.py` — parser fogos.pt com payload cacheado
 - `test_api_smoke.py`, `test_api_integration.py` — API (TestClient, mocks)
-- `test_e2e_postgres.py` — cadeia completa (precisa de Postgres)
+- `test_e2e_postgres.py` — cadeia completa (precisa de Postgres; sem
+  Docker, um Postgres+PostGIS temporário via `mamba create -p ~/pgtest
+  postgresql postgis` serve)
+- `test_triage_freeze.py`, `test_extincao.py`, `test_paragem_noite.py`,
+  `test_copas_projecoes.py` — sem Postgres
 - `test_open_meteo.py` — fluxo de meteo (precisa de Postgres)
 - `test_fogos_client.py` — cliente fogos.pt (precisa de internet)
 
@@ -167,6 +171,30 @@ rejeitado.
 A curva do herbáceo só é válida entre 1 de Maio e 29 de Setembro (DJ
 122-272, onde há medições); fora dela devolve um valor verde declarado no
 CSV. Sem esse limite a harmónica extrapola para −354% em Janeiro.
+
+## Triagem: vizinhança, coordenada e extinção
+
+- **Vizinhança:** o combustível dominante é escolhido por maioria simples
+  (não combustíveis incluídos) num raio de **300 m** (`NEIGHBOURHOOD_RADIUS_M`,
+  amostragem a 30 m). Contra o SGIF 2026, na coordenada final dá AUC 0.81
+  para fogos ≥ 100 ha.
+- **Triagem provisória:** a 1.ª triagem usa a 1.ª coordenada da fogos.pt,
+  muitas vezes o centro da localidade (625 m do fogo, mediana). Fica
+  `coord_provisional = TRUE` até uma correção de localização.
+- **Re-triagem:** refaz-se quando a coordenada muda mais de 50 m (ver
+  `triage_state`), **mesmo com a ocorrência já terminada**. A fogos.pt
+  corrige muitas vezes a coordenada ao fechar; antes, 18% das ocorrências
+  nunca eram triadas no ponto final.
+- **Histórico de localização:** `occurrence_history` guarda a coordenada
+  (migração 007); `change_type = 'location'` quando só ela muda.
+- **Capacidade de extinção:** `extincao.py` tem as classes de Alexander
+  (5 classes, por omissão) e de Andrews & Rothermel (4). Os limiares estão
+  em `LIMIARES_EXTINCAO.md`. A API devolve `extinction_class/label/text`
+  por cenário, calculados da FLI; não ficam guardados na BD.
+- **Antes de cada deploy que mexa na triagem:** correr
+  `python scripts/validacao_sgif/avalia_triagem.py`. Compara com o SGIF
+  2026, com referência de AUC ≥ 100 ha de 0.81 (coordenada final) e 0.67
+  (1.ª coordenada).
 
 ## Fogo de copas e projeções
 

@@ -78,7 +78,7 @@ class OccurrenceRepository:
                 prev = await conn.fetchrow(
                     """
                     SELECT status_code, operatives, vehicles, aerial,
-                           heli_fight, plane_fight
+                           heli_fight, plane_fight, latitude, longitude
                     FROM occurrences WHERE fire_id = $1
                     """,
                     fire.fire_id,
@@ -86,6 +86,7 @@ class OccurrenceRepository:
 
                 is_new = prev is None
                 has_changes = False
+                location_changed = False
                 change_type = "created"
                 previous_status = None
 
@@ -104,6 +105,16 @@ class OccurrenceRepository:
                         change_type = "status"
                     elif resources_changed:
                         change_type = "resources"
+                    # A localização entra no histórico (migração 007) para
+                    # se saber quando a fogos.pt a corrige; não conta como
+                    # "has_changes" (que é sobre estado e meios).
+                    location_changed = (
+                        prev["latitude"] is not None and prev["longitude"] is not None
+                        and _distance_m(prev["latitude"], prev["longitude"],
+                                        fire.latitude, fire.longitude) > TRIAGE_MOVE_TOLERANCE_M
+                    )
+                    if location_changed and not (status_changed or resources_changed):
+                        change_type = "location"
                     has_changes = status_changed or resources_changed
                     previous_status = prev["status_code"]
 
@@ -172,20 +183,20 @@ class OccurrenceRepository:
                 )
 
                 # Registar histórico se há mudanças (ou criação)
-                if is_new or has_changes:
+                if is_new or has_changes or location_changed:
                     await conn.execute(
                         """
                         INSERT INTO occurrence_history (
                             fire_id, status_code, status_name,
                             operatives, vehicles, aerial, heli_fight, plane_fight,
-                            change_type, previous_status_code
+                            change_type, previous_status_code, latitude, longitude
                         )
-                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
                         """,
                         fire.fire_id, fire.status_code, fire.status_name,
                         fire.operatives, fire.vehicles, fire.aerial,
                         fire.heli_fight, fire.plane_fight,
-                        change_type, previous_status,
+                        change_type, previous_status, fire.latitude, fire.longitude,
                     )
 
                 # Registar snapshot de meteo IPMA se vem na payload
@@ -263,17 +274,19 @@ class OccurrenceRepository:
             )
             return [dict(r) for r in rows]
 
-    async def needs_triage(
+    async def triage_state(
         self,
         fire_id: str,
         latitude: float,
         longitude: float,
         move_tolerance_m: float = TRIAGE_MOVE_TOLERANCE_M,
-    ) -> bool:
+    ) -> str:
         """
-        True se esta ocorrência ainda não tem triagem, ou se a localização
-        se afastou mais de `move_tolerance_m` da que foi usada na triagem
-        congelada.
+        Estado da triagem desta ocorrência:
+        - "none"   ainda não tem triagem;
+        - "moved"  a localização afastou-se mais de `move_tolerance_m` da
+                   usada na triagem congelada;
+        - "frozen" triagem feita no ponto atual, nada a fazer.
 
         A triagem é **congelada no arranque da ocorrência**: vale como
         protocolo de despacho, que é uma decisão do minuto zero, e não faz
@@ -283,9 +296,9 @@ class OccurrenceRepository:
         disparava tudo outra vez: terreno, Open-Meteo, VIIRS e motor de
         fogo. Num incêndio grande isso são centenas de triagens idênticas.
 
-        A excepção é a localização: a fogos.pt corrige-a com frequência
-        nas primeiras horas, e uma triagem congelada na coordenada errada
-        descreve o terreno errado.
+        A excepção é a localização: a fogos.pt corrige-a com frequência, e
+        uma triagem congelada na coordenada errada descreve o terreno
+        errado.
 
         A comparação é contra a coordenada **guardada na própria triagem**
         (migração 006), não contra a linha anterior de `occurrences`: um
@@ -307,14 +320,26 @@ class OccurrenceRepository:
                 fire_id,
             )
         if row is None:
-            return True
+            return "none"
         if row["latitude"] is None or row["longitude"] is None:
             # Triagem anterior à migração 006 — sem coordenada guardada
             # não há como saber se a ocorrência se moveu. Mantém-se
             # congelada; forçar uma re-triagem aqui faria com que o
             # deploy desta alteração retriasse tudo o que está activo.
-            return False
-        return _distance_m(row["latitude"], row["longitude"], latitude, longitude) > move_tolerance_m
+            return "frozen"
+        if _distance_m(row["latitude"], row["longitude"], latitude, longitude) > move_tolerance_m:
+            return "moved"
+        return "frozen"
+
+    async def needs_triage(
+        self,
+        fire_id: str,
+        latitude: float,
+        longitude: float,
+        move_tolerance_m: float = TRIAGE_MOVE_TOLERANCE_M,
+    ) -> bool:
+        """True se não há triagem ou a localização mudou (ver triage_state)."""
+        return await self.triage_state(fire_id, latitude, longitude, move_tolerance_m) != "frozen"
 
     async def save_open_meteo_snapshot(
         self,

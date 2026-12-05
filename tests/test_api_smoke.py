@@ -4,14 +4,14 @@ e que os schemas são válidos. Não precisa de Postgres a correr.
 """
 import os
 import sys
-sys.path.insert(0, "/home/claude/fogos_triage/src")
-sys.path.insert(0, "/home/claude/fogos_triage")
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]) + "/src")
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]))
 
 # Variáveis mínimas necessárias para get_config() não falhar
 os.environ["DATABASE_URL"] = "postgresql://fake:fake@localhost/fake"
 os.environ["API_KEYS"] = "test-key"
 os.environ["REQUIRE_AUTH"] = "false"  # mais simples para testar
-os.environ["FUEL_MODELS_CSV"] = "/home/claude/fire_models_pt/data/fuel_models_pt.csv"
+os.environ["FUEL_MODELS_CSV"] = str(__import__("pathlib").Path(__file__).resolve().parents[1]) + "/data/fuel_models_pt.csv"
 
 # Stub asyncpg para não tentar conectar
 import sys

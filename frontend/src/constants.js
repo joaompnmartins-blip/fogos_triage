@@ -17,6 +17,16 @@ export const SEVERITY_COLOR = {
   7: '#630A01',
 }
 
+// Classes de capacidade de extinção de Alexander (1–5) — mesma rampa da
+// severidade (verde → vermelho escuro). Ver LIMIARES_EXTINCAO.md.
+export const EXTINCTION_COLOR = {
+  1: '#538135',
+  2: '#EFF50B',
+  3: '#F9A307',
+  4: '#FC311C',
+  5: '#A51203',
+}
+
 export const SEVERITY_LABEL = {
   1: 'FÁCIL',
   2: 'MODERADO',

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { fetchFireDetail } from '../api'
-import { SeverityBadge, FireTypeBadge } from '../components/SeverityBadge'
+import { SeverityBadge, FireTypeBadge, ProvisionalBadge, ExtinctionBadge } from '../components/SeverityBadge'
 import { fmt, fmtDateTime, fmtDuration, windDirText, SEVERITY_COLOR, SEVERITY_LABEL } from '../constants'
 import { fuelModelLabel } from '../basemaps'
 
@@ -77,7 +77,13 @@ function ScenarioCard({ scenario }) {
             {scenario.severity_category} {SEVERITY_LABEL[scenario.severity_category]}
           </span>
         )}
+        <ExtinctionBadge cls={scenario.extinction_class} label={scenario.extinction_label} text={scenario.extinction_text} />
       </div>
+      {scenario.extinction_text && (
+        <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--muted)', marginTop: 8, lineHeight: 1.5 }}>
+          Capacidade de extinção (Alexander, classe {scenario.extinction_class}): {scenario.extinction_text}
+        </div>
+      )}
     </div>
   )
 }
@@ -141,6 +147,7 @@ export default function DetalheView({ apiKey }) {
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, marginBottom: 24, flexWrap: 'wrap' }}>
         {t && <SeverityBadge category={t.priority_class} size="lg" />}
         {central && <FireTypeBadge type={central.fire_type} />}
+        {t && <ProvisionalBadge provisional={t.coord_provisional} />}
         {fire.is_important && <span className="badge badge-danger">IMPORTANTE</span>}
         <div style={{ flex: 1 }}>
           <div style={{ fontFamily: 'var(--font-cond)', fontSize: 26, fontWeight: 800, letterSpacing: '.03em', textTransform: 'uppercase', lineHeight: 1.1 }}>

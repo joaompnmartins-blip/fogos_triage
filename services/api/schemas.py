@@ -66,6 +66,11 @@ class FireBehaviorSummary(BaseModel):
     direction_max_spread_deg: float
     severity_category: int  # 1-7 (Tedim et al. 2018) — 7 = mais grave
     control_description: str  # Tedim et al. 2018, Tabela 3 — capacidade de controlo
+    # Capacidade de extinção pela FLI (Alexander, 5 classes — ver
+    # fogos_triage.extincao e LIMIARES_EXTINCAO.md)
+    extinction_class: Optional[int] = None
+    extinction_label: Optional[str] = None
+    extinction_text: Optional[str] = None
 
 
 class TriageSummary(BaseModel):
@@ -76,6 +81,10 @@ class TriageSummary(BaseModel):
     computed_at: datetime
     central: FireBehaviorSummary
     notes: list[str] = Field(default_factory=list)
+    # Triagem na 1.ª coordenada da fogos.pt, ainda não corrigida (muitas
+    # vezes o centro da localidade) — ver migração 007. None em triagens
+    # anteriores à migração.
+    coord_provisional: Optional[bool] = None
 
 
 class FireListItem(BaseModel):
@@ -144,6 +153,11 @@ class FireBehaviorDetail(BaseModel):
     # Distância máxima de projeção (Albini, terreno plano)
     spotting_distance_m: Optional[float] = None
     spotting_source: Optional[str] = None
+    # Capacidade de extinção pela FLI (Alexander, 5 classes — ver
+    # fogos_triage.extincao e LIMIARES_EXTINCAO.md)
+    extinction_class: Optional[int] = None
+    extinction_label: Optional[str] = None
+    extinction_text: Optional[str] = None
 
 
 class TriageDetail(BaseModel):
@@ -164,6 +178,11 @@ class TriageDetail(BaseModel):
     fuel_moisture_live_w_pct: Optional[float]
     scenarios: list[FireBehaviorDetail]
     notes: list[str] = Field(default_factory=list)
+    # Triagem na 1.ª coordenada da fogos.pt, ainda não corrigida (muitas
+    # vezes o centro da localidade) — ver migração 007. None em triagens
+    # anteriores à migração.
+    coord_provisional: Optional[bool] = None
+    triage_trigger: Optional[str] = None  # "inicial" | "localizacao"
 
 
 class FireDetailResponse(BaseModel):

@@ -52,7 +52,7 @@ from fogos_triage.landscape import (
     LandscapeRasters, LandscapeReader, MockLandscapeReader, ensure_landscape,
 )
 from fogos_triage.schemas import TerrainConditions
-from fogos_triage.triage import triage_neighbourhood
+from fogos_triage.triage import NEIGHBOURHOOD_RADIUS_M, triage_neighbourhood
 from fogos_triage.lfmc_climatologia import descreve as descreve_lfmc, lfmc_climatologia
 from fogos_triage.weather import fetch_open_meteo, fetch_precipitation_sum
 
@@ -95,6 +95,7 @@ _MIGRATIONS = [
     "004_free_simulation_jobs.sql",
     "005_vigilancia_terminated.sql",
     "006_triage_coords.sql",
+    "007_triagem_provisoria.sql",
 ]
 
 
@@ -271,9 +272,6 @@ async def process_fire(
     if not fire.is_triage_relevant:
         return f"{fire.fire_id} ({fire.natureza_name}) — natureza não relevante"
 
-    if fire.is_terminated:
-        return f"{fire.fire_id} — terminada"
-
     # A triagem é congelada no arranque da ocorrência: é um protocolo de
     # despacho, uma decisão do minuto zero, não um valor a recalcular
     # continuamente. Antes bastava a fogos.pt actualizar o número de
@@ -282,13 +280,29 @@ async def process_fire(
     # eram centenas de triagens iguais, e o valor mostrado ao utilizador
     # deixava de ser o do despacho.
     #
-    # A única excepção é a localização mudar — ver needs_triage.
-    if not await occ_repo.needs_triage(fire.fire_id, fire.latitude, fire.longitude):
+    # A única excepção é a localização mudar — ver triage_state.
+    estado = await occ_repo.triage_state(fire.fire_id, fire.latitude, fire.longitude)
+    if estado == "frozen":
         return None  # triagem congelada, nada a fazer
+
+    # Terminada (Conclusão/Vigilância): não se faz a 1.ª triagem, mas
+    # refaz-se se a localização foi corrigida. A fogos.pt corrige muitas
+    # vezes a coordenada perto do fecho; sem isto, 18% das ocorrências da
+    # produção nunca tiveram triagem no ponto final (migração 007).
+    if fire.is_terminated and estado == "none":
+        return f"{fire.fire_id} — terminada"
+
+    # A 1.ª triagem usa a 1.ª coordenada da fogos.pt, muitas vezes o centro
+    # da localidade (625 m do ponto real, mediana — VALIDACAO_TRIAGEM_SGIF_2026.md):
+    # fica provisória até uma correção de localização.
+    coord_provisional = estado == "none"
+    triage_trigger = "inicial" if estado == "none" else "localizacao"
 
     # 3. Triagem
     occurrence = fogos_to_occurrence(fire)
-    terrains = ls_reader.sample_neighbourhood(fire.latitude, fire.longitude)
+    terrains = ls_reader.sample_neighbourhood(
+        fire.latitude, fire.longitude, radius_m=NEIGHBOURHOOD_RADIUS_M,
+    )
 
     # Meteo: Open-Meteo no ponto exato do fogo.
     # Vantagem sobre a IPMA da fogos.pt: a IPMA é da estação mais próxima
@@ -363,7 +377,13 @@ async def process_fire(
         result = triage_neighbourhood(
             occurrence, fuel_models, terrains, weather_raw, live_h_pct, live_w_pct
         )
-        await triage_repo.save(result)
+        await triage_repo.save(
+            result,
+            coord_provisional=coord_provisional,
+            triage_trigger=triage_trigger,
+            occurrence_status_code=fire.status_code,
+            fogos_coords_flag=fire.has_reliable_coords,
+        )
         return (f"{fire.fire_id} → {result.priority.value} "
                 f"(score {result.priority_score:.0f}, "
                 f"chamas {result.central_prediction.flame_length_m:.1f}m, "

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { fetchFires } from '../api'
-import { SeverityBadge, FireTypeBadge } from '../components/SeverityBadge'
+import { SeverityBadge, FireTypeBadge, ProvisionalBadge, ExtinctionBadge } from '../components/SeverityBadge'
 import { fmt, fmtTime, fmtDuration, SEVERITY_COLOR } from '../constants'
 
 function FireCard({ fire, onClick }) {
@@ -33,6 +33,8 @@ function FireCard({ fire, onClick }) {
             <span className="badge badge-closed">SEM TRIAGEM</span>
           )}
           {central && <FireTypeBadge type={central.fire_type} />}
+          {central && <ExtinctionBadge cls={central.extinction_class} label={central.extinction_label} text={central.extinction_text} />}
+          {t && <ProvisionalBadge provisional={t.coord_provisional} />}
           {fire.is_important && (
             <span className="badge badge-danger" style={{ fontSize: 9 }}>IMPORTANTE</span>
           )}

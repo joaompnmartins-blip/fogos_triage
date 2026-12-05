@@ -10,14 +10,14 @@ import os
 import sys
 import warnings
 
-sys.path.insert(0, "/home/claude/fogos_triage/src")
-sys.path.insert(0, "/home/claude/fogos_triage")
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]) + "/src")
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]))
 warnings.filterwarnings("ignore", category=RuntimeWarning)
 
 # DSN configurável: usa DATABASE_URL se definida, senão localhost.
 # Para testar localmente:  export DATABASE_URL=postgresql://localhost/fogos
 DSN = os.environ.get("DATABASE_URL", "postgresql://localhost/fogos")
-os.environ["FUEL_MODELS_CSV"] = "/home/claude/fogos_triage/data/fuel_models_pt.csv"
+os.environ["FUEL_MODELS_CSV"] = str(__import__("pathlib").Path(__file__).resolve().parents[1]) + "/data/fuel_models_pt.csv"
 
 from fogos_triage.db.repository import OccurrenceRepository, init_pool
 from fogos_triage.db.triage_repo import TriageResultRepository
