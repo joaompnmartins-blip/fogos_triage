@@ -9,7 +9,8 @@ from collections import Counter
 from dataclasses import replace
 from typing import Optional
 
-from .engine import check_crown_fire_transition, predict_surface_fire
+from .crown_fire import crown_fire
+from .engine import predict_surface_fire
 from .fuel_models import FuelModelPT, normalize_fuel_model_num
 from .schemas import (
     FireBehaviorPrediction,
@@ -21,6 +22,7 @@ from .schemas import (
     WeatherConditions,
 )
 from .severity import classify_severity
+from .spotting import distancia_maxima_projecao
 from .weather import WIND_10M_TO_20FT, derive_fire_weather
 
 
@@ -170,8 +172,8 @@ def triage_neighbourhood(
     elif n_arde < len(pixeis):
         notes.append(f"{n_arde}/{len(pixeis)} px combustíveis na vizinhança")
 
-    central_pred = _check_crown(central_pred, central_terrain, notes)
-    gust_pred = _check_crown(gust_pred, central_terrain, notes)
+    central_pred = _check_crown(central_pred, central_terrain, central_wx, notes)
+    gust_pred = _check_crown(gust_pred, central_terrain, gust_wx, notes)
 
     dominant_fm_code = fm_dominante.code
 
@@ -236,11 +238,12 @@ def triage_occurrence(
         )
 
     # 2 cenários: "Vento Geral" (central) e "Rajadas" (gusts)
+    gust_wx = gust_weather(weather)
     central = _predict_scenario(fm, terrain, weather, "central")
-    gusts = _predict_scenario(fm, terrain, gust_weather(weather), "gusts")
+    gusts = _predict_scenario(fm, terrain, gust_wx, "gusts")
 
-    central = _check_crown(central, terrain, notes)
-    gusts = _check_crown(gusts, terrain, notes)
+    central = _check_crown(central, terrain, weather, notes)
+    gusts = _check_crown(gusts, terrain, gust_wx, notes)
 
     predictions = [central, gusts]
 
@@ -314,27 +317,71 @@ def gust_weather(wx: WeatherConditions) -> WeatherConditions:
     )
 
 
+def _vento_20ft(wx: WeatherConditions) -> float:
+    """Vento a 20 pés em campo aberto (m/s) do cenário — o `gust_weather`
+    mantém o `wind_20ft_ms` coerente com a rajada, o vento a 10 m não."""
+    if wx.wind_20ft_ms is not None:
+        return wx.wind_20ft_ms
+    return (wx.wind_speed_10m_ms or 0.0) * WIND_10M_TO_20FT
+
+
 def _check_crown(
     pred: FireBehaviorPrediction,
     terrain: TerrainConditions,
+    wx: WeatherConditions,
     notes: list[str],
 ) -> FireBehaviorPrediction:
-    """Aplica o critério de transição para fogo de copas (Van Wagner) a um
-    cenário. Independente por cenário — vento de rajada pode cruzar o
-    limiar de copas mesmo quando o vento sustentado não cruza."""
-    if not (terrain.canopy_base_height_m and pred.fireline_intensity_kw_m > 0):
+    """Fogo de copas (Van Wagner 1977 + Cruz et al. 2005, ver crown_fire.py)
+    e distância máxima de projeção (Albini, ver spotting.py) de um cenário.
+
+    Independente por cenário — vento de rajada pode cruzar o limiar de
+    copas mesmo quando o vento sustentado não cruza. Com copa a arder, a
+    velocidade, a intensidade e a chama do cenário passam a ser as do fogo
+    de copas (e com elas a categoria de severidade); as de superfície ficam
+    em `surface_*`."""
+    if pred.fireline_intensity_kw_m <= 0:
         return pred
-    transition, I_crit = check_crown_fire_transition(
-        pred.fireline_intensity_kw_m,
-        terrain.canopy_base_height_m,
-        foliar_moisture_pct=100.0,
+    u20 = _vento_20ft(wx)
+    copa = crown_fire(
+        pred.ros_m_per_min, pred.fireline_intensity_kw_m, pred.heat_per_unit_area_kj_m2,
+        terrain.canopy_base_height_m, terrain.canopy_bulk_density_kg_m3, terrain.stand_height_m,
+        u10_open_ms=u20 / WIND_10M_TO_20FT,
+        effm_pct=wx.fuel_moisture_1h_pct or 8.0,
     )
-    if transition:
-        pred = replace(pred, fire_type=FireType.TORCHING)
+    nome = "Rajadas" if pred.scenario == "gusts" else "Vento Geral"
+    if copa.fire_type in (FireType.TORCHING, FireType.CROWNING):
+        tipo = "ativo" if copa.fire_type == FireType.CROWNING else "passivo"
         notes.append(
-            f"Transição para fogo de copas possível no cenário '{pred.scenario}' "
-            f"(I_critical={I_crit:.0f} kW/m)"
+            f"Fogo de copas {tipo} ({nome}): I_crítica {copa.critical_intensity_kw_m:.0f} kW/m, "
+            f"copa ardida {100 * copa.crown_fraction_burned:.0f}%, "
+            f"ROS {pred.ros_m_per_min:.1f} → {copa.ros_m_per_min:.1f} m/min"
         )
+        pred = replace(
+            pred,
+            fire_type=copa.fire_type,
+            surface_ros_m_per_min=pred.ros_m_per_min,
+            surface_fireline_intensity_kw_m=pred.fireline_intensity_kw_m,
+            ros_m_per_min=copa.ros_m_per_min,
+            fireline_intensity_kw_m=copa.fireline_intensity_kw_m,
+            flame_length_m=copa.flame_length_m,
+            crown_ros_m_per_min=copa.crown_ros_m_per_min,
+            crown_fraction_burned=copa.crown_fraction_burned,
+            crown_critical_intensity_kw_m=copa.critical_intensity_kw_m,
+        )
+    elif copa.critical_intensity_kw_m < float("inf"):
+        pred = replace(pred, crown_critical_intensity_kw_m=copa.critical_intensity_kw_m)
+
+    proj = distancia_maxima_projecao(
+        pred.surface_fireline_intensity_kw_m or pred.fireline_intensity_kw_m,
+        pred.fireline_intensity_kw_m,
+        pred.fire_type == FireType.CROWNING,
+        u20, terrain.stand_height_m, terrain.canopy_cover_pct,
+    )
+    if proj.distance_m > 0:
+        pred = replace(pred, spotting_distance_m=proj.distance_m, spotting_source=proj.source)
+        if proj.distance_m >= 100:
+            origem = "copas ativas" if proj.source == "copas_ativas" else "fogo de superfície"
+            notes.append(f"Projeções possíveis até ~{proj.distance_m:.0f} m ({nome}, {origem}, Albini)")
     return pred
 
 

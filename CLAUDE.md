@@ -168,6 +168,26 @@ A curva do herbáceo só é válida entre 1 de Maio e 29 de Setembro (DJ
 122-272, onde há medições); fora dela devolve um valor verde declarado no
 CSV. Sem esse limite a harmónica extrapola para −354% em Janeiro.
 
+## Fogo de copas e projeções
+
+- `crown_fire.py`: iniciação Van Wagner 1977, velocidade Cruz et al. 2005
+  (ativo/passivo pelo CAC), fração de copa ardida (forma CFFDRS no
+  passivo), intensidade com a copa e chama de Thomas. Velocidade final =
+  max(superfície, copas) — a variante validada no PT-FireSprd. Aplicado na
+  triagem (`_check_crown`) e no simulador (`fogo_copas=True` por omissão;
+  False reproduz só superfície). A forma da elipse continua a de superfície.
+- `spotting.py`: distância máxima de projeção de Albini (superfície,
+  1983; copas ativas, Albini et al. 2012), porta direta do `behave` do
+  Missoula Fire Lab com as mesmas constantes — `tests/test_copas_projecoes.py`
+  bate com os valores dos testes oficiais. Só terreno plano; sem árvores
+  isoladas (Albini 1979 precisa de espécie/DAP norte-americanos). Só na
+  triagem, como indicador — o simulador não lança focos secundários.
+- Com copa a arder, os ROS/FLI/chama do cenário passam a ser os de copas
+  (e com eles a severidade); os de superfície ficam em `surface_*`.
+- Atenção: no landscape 2026 v2, 22% dos píxeis com copado têm CBD no teto
+  de 0.45 kg/m³ (FM223 mediana 0.44) — com isso o fogo de copas sai quase
+  sempre ativo quando inicia.
+
 ## Notas de trabalho
 
 - Ao mexer nos Dockerfiles, não remover o `git` nem o `scikit-learn`.

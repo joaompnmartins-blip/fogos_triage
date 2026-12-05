@@ -133,6 +133,14 @@ class FireBehaviorPrediction:
     fire_type: FireType = FireType.SURFACE
     crown_ros_m_per_min: Optional[float] = None
     crown_fraction_burned: Optional[float] = None
+    crown_critical_intensity_kw_m: Optional[float] = None
+    # Comportamento só de superfície, guardado quando a copa o altera
+    surface_ros_m_per_min: Optional[float] = None
+    surface_fireline_intensity_kw_m: Optional[float] = None
+
+    # Distância máxima de projeção (Albini, terreno plano — ver spotting.py)
+    spotting_distance_m: Optional[float] = None
+    spotting_source: Optional[str] = None
 
     # Métricas derivadas — classificação Tedim et al. 2018 (ver severity.py)
     @property

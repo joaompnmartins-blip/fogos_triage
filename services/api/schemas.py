@@ -135,6 +135,15 @@ class FireBehaviorDetail(BaseModel):
     fire_type: str
     severity_category: int  # 1-7 (Tedim et al. 2018) — 7 = mais grave
     control_description: str  # Tedim et al. 2018, Tabela 3 — capacidade de controlo
+    # Fogo de copas (Van Wagner 1977 + Cruz et al. 2005) — None em triagens antigas
+    crown_ros_m_per_min: Optional[float] = None
+    crown_fraction_burned: Optional[float] = None
+    crown_critical_intensity_kw_m: Optional[float] = None
+    surface_ros_m_per_min: Optional[float] = None
+    surface_fireline_intensity_kw_m: Optional[float] = None
+    # Distância máxima de projeção (Albini, terreno plano)
+    spotting_distance_m: Optional[float] = None
+    spotting_source: Optional[str] = None
 
 
 class TriageDetail(BaseModel):

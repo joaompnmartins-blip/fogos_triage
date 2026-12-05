@@ -334,6 +334,13 @@ async def get_fire_detail(
                 fire_type=s["fire_type"],
                 severity_category=s_category,
                 control_description=s_control,
+                crown_ros_m_per_min=s.get("crown_ros_m_per_min"),
+                crown_fraction_burned=s.get("crown_fraction_burned"),
+                crown_critical_intensity_kw_m=s.get("crown_critical_intensity_kw_m"),
+                surface_ros_m_per_min=s.get("surface_ros_m_per_min"),
+                surface_fireline_intensity_kw_m=s.get("surface_fireline_intensity_kw_m"),
+                spotting_distance_m=s.get("spotting_distance_m"),
+                spotting_source=s.get("spotting_source"),
             ))
 
         ws_ms = wx["wind_speed_ms"] if wx else None
