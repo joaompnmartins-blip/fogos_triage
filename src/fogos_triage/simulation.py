@@ -36,12 +36,13 @@ try:
 except ImportError:
     HAS_RASTERIO = False
 
+from .crown_fire import crown_fire
 from .engine import _max_spread_direction_from_phi, _rothermel_direct
 from .fuel_models import FuelModelPT, SCOTT_BURGAN_NB_RANGE, normalize_fuel_model_num
 from .fuel_moisture_table import FuelMoistureRow
 from .fuel_moisture_table import lookup as _lookup_fuel_moisture
 from .landscape import LandscapeReader, LandscapeRasters
-from .schemas import WeatherConditions
+from .schemas import FireType, WeatherConditions
 from .waf import waf_albini_baughman
 from .weather import WAF_SEM_MODELO, WIND_10M_TO_20FT
 
@@ -114,11 +115,46 @@ class SimulationResult:
 # Elipse Anderson (1983) / FARSITE eq. [13]-[17]
 # ---------------------------------------------------------------------------
 
-def _ellipse_dims(ros_m_min: float, u_eff_ms: float) -> tuple[float, float, float]:
-    """Calcula (a, b, c) do wavelet elíptico em m/min."""
-    lb = 0.936 * math.exp(0.2566 * u_eff_ms) + 0.461 * math.exp(-0.1548 * u_eff_ms) - 0.397
-    lb = max(1.0, min(8.0, lb))
+# Modelos do alongamento comprimento/largura (LB) da elipse:
+# - "anderson_meia_chama": Anderson (1983) com o vento efetivo de meia-chama
+#   (vento + encosta), como o FARSITE/BehavePlus. Sob copado o WAF desce
+#   a 0.1-0.2 e o LB fica perto de 1 mesmo com vento forte.
+# - "alexander_10m": Alexander (1985) com o vento aberto a 10 m (km/h), como
+#   o FBP canadiano/Prometheus. Ajustado a fogos reais em floresta, por isso
+#   não depende do abrigo do copado.
+# - "anderson_20ft": Anderson (1983) com o vento aberto a 20 pés (m/s).
+# Nos dois últimos, o vento aberto é o equivalente ao vento efetivo (inclui
+# a encosta): vento efetivo de meia-chama / WAF do píxel.
+MODELOS_LB = ("anderson_meia_chama", "alexander_10m", "anderson_20ft")
+MODELO_LB_OMISSAO = "anderson_meia_chama"
+LB_MAX = 8.0
 
+
+def _lb_anderson(u_ms: float) -> float:
+    return 0.936 * math.exp(0.2566 * u_ms) + 0.461 * math.exp(-0.1548 * u_ms) - 0.397
+
+
+def _lb_alexander(u10_kmh: float) -> float:
+    return 1.0 + 8.729 * (1.0 - math.exp(-0.030 * u10_kmh)) ** 2.155
+
+
+def _lb(modelo: str, eff_meia_chama_ms: float, waf: float) -> float:
+    """LB pelo `modelo`; `waf` = meia-chama / 20 pés no píxel."""
+    if modelo == "anderson_meia_chama":
+        lb = _lb_anderson(eff_meia_chama_ms)
+    else:
+        u20 = eff_meia_chama_ms / waf if waf > 1e-6 else 0.0
+        if modelo == "alexander_10m":
+            lb = _lb_alexander(u20 / WIND_10M_TO_20FT * 3.6)
+        elif modelo == "anderson_20ft":
+            lb = _lb_anderson(u20)
+        else:
+            raise ValueError(f"modelo_lb desconhecido: {modelo!r} (opções {MODELOS_LB})")
+    return max(1.0, min(LB_MAX, lb))
+
+
+def _ellipse_dims(ros_m_min: float, lb: float) -> tuple[float, float, float]:
+    """Calcula (a, b, c) do wavelet elíptico em m/min a partir do LB."""
     if lb > 1.0:
         hb = (lb + math.sqrt(lb * lb - 1.0)) / (lb - math.sqrt(lb * lb - 1.0))
     else:
@@ -239,6 +275,41 @@ def _amostra_copado(arrays: dict, nodata: dict, row_idx, col_idx) -> tuple:
     return _banda("canopy_cover"), _banda("stand_height", 0.1)
 
 
+def _amostra_combustivel_copas(arrays: dict, nodata: dict, row_idx, col_idx) -> tuple:
+    """(altura da base da copa m, densidade da copa kg/m³) nos pontos dados,
+    NaN sem dado — mesmas escalas do LandscapeReader (dm e kg/m³ × 100)."""
+    def _banda(nome: str, escala: float):
+        arr = arrays.get(nome)
+        if arr is None:
+            return np.full(row_idx.shape, np.nan)
+        vals = arr[row_idx, col_idx].astype(float)
+        nd = nodata.get(nome)
+        if nd is not None:
+            vals = np.where(vals == nd, np.nan, vals)
+        return vals * escala
+
+    return _banda("canopy_base_height", 0.1), _banda("canopy_bulk_density", 0.01)
+
+
+def _copas_no_pixel(
+    ros_m_min: float, fi_kw: float, I_R: float, sigma: float,
+    cbh_m: Optional[float], cbd_kg_m3: Optional[float], altura_m: Optional[float],
+    vento_20ft_ms: float, m_1h: float,
+) -> tuple[float, float, float, int]:
+    """(ROS, FLI, chama, tipo) do píxel com fogo de copas (crown_fire.py).
+
+    tipo: 0 superfície, 1 copas passivo, 2 copas ativo. O HPA de superfície
+    sai de I_R e do tempo de residência como em `predict_surface_fire`."""
+    hpa = I_R * (384.0 / sigma) * 11.357 if sigma > 0 else 0.0
+    copa = crown_fire(
+        ros_m_min, fi_kw, hpa, cbh_m, cbd_kg_m3, altura_m,
+        u10_open_ms=vento_20ft_ms / WIND_10M_TO_20FT,
+        effm_pct=m_1h * 100.0,
+    )
+    tipo = {FireType.TORCHING: 1, FireType.CROWNING: 2}.get(copa.fire_type, 0)
+    return copa.ros_m_per_min, copa.fireline_intensity_kw_m, copa.flame_length_m, tipo
+
+
 def _ou_none(v: float) -> Optional[float]:
     """NaN -> None, para o WAF distinguir "sem dado" de "zero"."""
     return None if math.isnan(v) else float(v)
@@ -253,11 +324,13 @@ def _build_ros_grid(
     resolution_m: float,
     fuel_moisture_table: Optional[dict[int, FuelMoistureRow]] = None,
     wind_fields=None,
+    fogo_copas: bool = False,
 ) -> dict:
     """
     Constrói uma GeoJSON FeatureCollection com uma célula por ponto de grelha
-    (ros, fi, chama). Calculado para toda a grelha; clip ao perímetro feito
-    depois.
+    (ros, fi, chama, copas). Calculado para toda a grelha; clip ao perímetro
+    feito depois. Com `fogo_copas`, ROS/FLI/chama incluem o fogo de copas
+    (crown_fire.py) e `copas` diz o tipo (0 superfície, 1 passivo, 2 ativo).
 
     `slope` e `fuel_model` entram no Rothermel de superfície; `canopy_cover`
     e `stand_height` entram no WAF, que decide quanto do vento chega à
@@ -270,7 +343,8 @@ def _build_ros_grid(
     min_y, max_y = cy_proj - half, cy_proj + half
 
     arrays, nodata, window_transform = reader.read_window(
-        ["slope", "fuel_model", "canopy_cover", "stand_height"],
+        ["slope", "fuel_model", "canopy_cover", "stand_height",
+         "canopy_base_height", "canopy_bulk_density"],
         min_x, min_y, max_x, max_y,
     )
     slope_arr = arrays.get("slope")
@@ -320,19 +394,21 @@ def _build_ros_grid(
     default_m_lw   = (weather.fuel_moisture_live_w_pct or 100.0) / 100.0
     vento_20ft = _vento_20ft_uniforme(weather)
     cob_pts, alt_pts = _amostra_copado(arrays, nodata, row_idx, col_idx)
+    cbh_pts, cbd_pts = _amostra_combustivel_copas(arrays, nodata, row_idx, col_idx)
 
     features = []
     d_lat = resolution_m / 111320.0
     # A grelha é toda da hora 0 (ver wx0 em run_simulation_sync), por isso
     # o campo amostrado também é o da hora 0. Passar a grelha a horária é
     # assunto de SIMULATION_HOURLY_GRID_PLAN.md, não deste plano.
-    for xg, yg, lon, lat, slope, fnum, cob, alt in zip(
-        pts_x, pts_y, lons, lats, slope_deg, fuel_num, cob_pts, alt_pts
+    for xg, yg, lon, lat, slope, fnum, cob, alt, cbh, cbd in zip(
+        pts_x, pts_y, lons, lats, slope_deg, fuel_num, cob_pts, alt_pts, cbh_pts, cbd_pts
     ):
         vento_20ft_p, _ = _vento_20ft_no_ponto(
             wind_fields, float(xg), float(yg), 0, vento_20ft, 0.0,
         )
         fm = fuel_models.get(int(fnum))
+        copas = 0
         if fm is None or fm.is_empty:
             ros, fi, flame = 0.0, 0.0, 0.0
         else:
@@ -344,14 +420,19 @@ def _build_ros_grid(
                     fuel_moisture_table, int(fnum),
                     default_m_1h, default_m_10h, default_m_100h, default_m_lh, default_m_lw,
                 )
-                ros, fi, *_ = _rothermel_direct(
+                ros, fi, _, _, I_R, sigma, _ = _rothermel_direct(
                     fm, m_1h, m_10h, m_100h, m_lh, m_lw,
                     wind_midflame_ms=wind_mf_p,
                     slope_degrees=float(slope),
                 )
                 flame = 0.0775 * fi ** 0.46 if fi > 0 else 0.0
+                if fogo_copas and ros > 0:
+                    ros, fi, flame, copas = _copas_no_pixel(
+                        ros, fi, I_R, sigma, _ou_none(cbh), _ou_none(cbd), _ou_none(alt),
+                        vento_20ft_p, m_1h,
+                    )
             except Exception:
-                ros, fi, flame = 0.0, 0.0, 0.0
+                ros, fi, flame, copas = 0.0, 0.0, 0.0, 0
 
         d_lon = resolution_m / (111320.0 * math.cos(math.radians(lat)))
         square = [
@@ -368,6 +449,7 @@ def _build_ros_grid(
                 "ros_m_min": round(ros, 3),
                 "fi_kw_m":   round(fi, 1),
                 "flame_m":   round(flame, 2),
+                "copas":     copas,
             },
         })
 
@@ -578,7 +660,9 @@ _TERRAIN_CACHE_MARGIN_M = 300.0
 # entram no WAF, que decide quanto do vento chega à chama. Sem elas um
 # pinhal com sub-coberto levava o mesmo vento que o mato descoberto ao
 # lado.
-_TERRAIN_FIELDS = ["slope", "aspect", "fuel_model", "canopy_cover", "stand_height"]
+# A base e a densidade da copa só entram no fogo de copas (crown_fire.py).
+_TERRAIN_FIELDS = ["slope", "aspect", "fuel_model", "canopy_cover", "stand_height",
+                   "canopy_base_height", "canopy_bulk_density"]
 
 
 def _vento_20ft_uniforme(wx: WeatherConditions) -> float:
@@ -661,9 +745,9 @@ def _refresh_terrain_cache(reader: LandscapeReader, verts: list) -> dict:
 
 def _lookup_cached_terrain(
     cache: dict, x: float, y: float,
-) -> Optional[tuple[float, float, int, Optional[float], Optional[float]]]:
-    """Lê (slope_deg, aspect_deg, fuel_model_num, cobertura_%, altura_m)
-    da janela em cache.
+) -> Optional[tuple]:
+    """Lê (slope_deg, aspect_deg, fuel_model_num, cobertura_%, altura_m,
+    base_copa_m, densidade_copa_kg_m3) da janela em cache.
 
     Os dois últimos podem vir a None — landscape files sem essas bandas,
     ou píxeis a nodata. Nesse caso o WAF cai na fórmula do leito, que é o
@@ -705,7 +789,11 @@ def _lookup_cached_terrain(
     # `LandscapeReader.sample_projected` faz no caminho ponto-a-ponto.
     altura_raw = _val("stand_height")
     altura_m = altura_raw / 10.0 if altura_raw is not None else None
-    return slope_deg, aspect_deg, fuel_num, cobertura_pct, altura_m
+    cbh_raw = _val("canopy_base_height")
+    cbd_raw = _val("canopy_bulk_density")
+    return (slope_deg, aspect_deg, fuel_num, cobertura_pct, altura_m,
+            cbh_raw / 10.0 if cbh_raw is not None else None,
+            cbd_raw / 100.0 if cbd_raw is not None else None)
 
 
 # ---------------------------------------------------------------------------
@@ -723,6 +811,10 @@ def _propagate(
     ignition_points_proj: Optional[list[tuple[float, float]]] = None,
     fuel_moisture_table: Optional[dict[int, FuelMoistureRow]] = None,
     wind_fields=None,
+    ignition_polygon_proj=None,
+    frente_estabelecida: bool = False,
+    fogo_copas: bool = False,
+    modelo_lb: str = MODELO_LB_OMISSAO,
 ) -> tuple[list[PerimeterSnapshot], bool]:
     """Propaga o fogo usando Richards (1990); devolve snapshots do perímetro.
 
@@ -748,15 +840,34 @@ def _propagate(
     # quad_segs=4 dá os mesmos 16 vértices de sempre) ou de uma linha
     # (LineString.buffer dá naturalmente uma "cápsula" ao longo dela) —
     # uma só implementação para os dois casos.
-    if ignition_points_proj and len(ignition_points_proj) >= 2:
-        ignition_base = LineString(ignition_points_proj)
+    if ignition_polygon_proj is not None:
+        # Perímetro inicial dado (zona ativa, ou o perímetro observado no
+        # início de um período de queima). Só conta a maior parte e o anel
+        # exterior: os buracos são ilhas por arder que o polígono acumulado
+        # deixaria de seguir de qualquer maneira.
+        ignition_shape = _largest_polygon(make_valid(ignition_polygon_proj))
+        ignition_shape = Polygon(ignition_shape.exterior).simplify(
+            distance_resolution_m * PERIM_SPACING_MIN_FACTOR,
+        )
     else:
-        px, py = ignition_points_proj[0] if ignition_points_proj else (cx_proj, cy_proj)
-        ignition_base = Point(px, py)
-    ignition_shape = ignition_base.buffer(INIT_RADIUS_M, quad_segs=4)
-    # Vértices como (x, y, ros_actual, fi_actual) — ambos iniciam em 0
-    # (fogo acabou de acender)
-    verts = [(x, y, 0.0, 0.0) for x, y in ignition_shape.exterior.coords[:-1]]
+        if ignition_points_proj and len(ignition_points_proj) >= 2:
+            ignition_base = LineString(ignition_points_proj)
+        else:
+            px, py = ignition_points_proj[0] if ignition_points_proj else (cx_proj, cy_proj)
+            ignition_base = Point(px, py)
+        ignition_shape = ignition_base.buffer(INIT_RADIUS_M, quad_segs=4)
+    # Vértices como (x, y, ros_actual, fi_actual). Numa ignição, ambos
+    # iniciam em 0 (fogo acabou de acender) e o ROS acelera (FARSITE eq.
+    # [29]-[33]). Numa frente já estabelecida, começa-se acima de qualquer
+    # ROS de equilíbrio: o ramo "desaceleração instantânea" põe cada vértice
+    # no seu R_eq logo no primeiro passo.
+    ros_inicial = 1e6 if frente_estabelecida else 0.0
+    verts = [(x, y, ros_inicial, 0.0) for x, y in ignition_shape.exterior.coords[:-1]]
+    if ignition_polygon_proj is not None:
+        # Um perímetro real tem segmentos de todos os tamanhos; o círculo
+        # e a cápsula já nascem com o espaçamento certo.
+        verts = _rediscretize(verts, PERIM_SPACING_MIN_FACTOR * distance_resolution_m,
+                              PERIM_SPACING_MAX_FACTOR * distance_resolution_m)
 
     min_seg_m = PERIM_SPACING_MIN_FACTOR * distance_resolution_m
     max_seg_m = PERIM_SPACING_MAX_FACTOR * distance_resolution_m
@@ -821,7 +932,7 @@ def _propagate(
                 terrain_cache = _refresh_terrain_cache(reader, verts)
                 cached = _lookup_cached_terrain(terrain_cache, x_cur, y_cur)
             if cached is not None:
-                slope_deg, aspect_deg, fuel_num, cobertura_pct, altura_m = cached
+                slope_deg, aspect_deg, fuel_num, cobertura_pct, altura_m, cbh_m, cbd = cached
             else:
                 # fallback raro — ponto fora de qualquer janela razoável
                 terrain = reader.sample_projected(x_cur, y_cur)
@@ -831,6 +942,7 @@ def _propagate(
                 cobertura_pct, altura_m = (
                     terrain.canopy_cover_pct, terrain.stand_height_m,
                 )
+                cbh_m, cbd = terrain.canopy_base_height_m, terrain.canopy_bulk_density_kg_m3
             # Códigos NB Scott & Burgan (91-99) → FM98, mesmo tratamento de
             # "não combustível" em toda a app (ver fuel_models.py).
             fm = fuel_models.get(normalize_fuel_model_num(fuel_num))
@@ -856,11 +968,18 @@ def _propagate(
                     fuel_moisture_table, fuel_num,
                     default_m_1h, default_m_10h, default_m_100h, default_m_lh, default_m_lw,
                 )
-                ros_m_min, fi_kw, phi_w, phi_s, _, sigma, eff_ms = _rothermel_direct(
+                ros_m_min, fi_kw, phi_w, phi_s, I_R, sigma, eff_ms = _rothermel_direct(
                     fm, m_1h, m_10h, m_100h, m_lh, m_lw,
                     wind_midflame_ms=wind_mf_p,
                     slope_degrees=slope_deg,
                 )
+                if fogo_copas and ros_m_min > 0:
+                    # Só a velocidade e a intensidade mudam; a forma da
+                    # elipse continua a do fogo de superfície (eff_ms).
+                    ros_m_min, fi_kw, _, _ = _copas_no_pixel(
+                        ros_m_min, fi_kw, I_R, sigma, cbh_m, cbd, altura_m,
+                        vento_20ft_p, m_1h,
+                    )
             except Exception:
                 new_verts.append((x_cur, y_cur, 0.0, 0.0))
                 continue
@@ -896,7 +1015,8 @@ def _propagate(
             slope_rad = math.radians(slope_deg)
             aspect_rad = math.radians(aspect_deg)
 
-            a, b, c = _ellipse_dims(ros_step, eff_ms)
+            waf_p = wind_mf_p / vento_20ft_p if vento_20ft_p > 1e-6 else WAF_SEM_MODELO
+            a, b, c = _ellipse_dims(ros_step, _lb(modelo_lb, eff_ms, waf_p))
             Xt, Yt = _richards_step(
                 x_prev, y_prev, x_next, y_next,
                 theta_rad, a, b, c,
@@ -1251,8 +1371,33 @@ def run_simulation_sync(
     ignition_points: Optional[list[tuple[float, float]]] = None,
     fuel_moisture_table: Optional[dict[int, FuelMoistureRow]] = None,
     wind_fields=None,
+    ignition_polygon=None,
+    frente_estabelecida: bool = False,
+    snapshot_hours: Optional[list[float]] = None,
+    fogo_copas: bool = False,
+    modelo_lb: str = MODELO_LB_OMISSAO,
 ) -> dict:
     """Corre a simulação completa. Devolve dict para gravar em result_json.
+
+    `ignition_polygon`: perímetro inicial (shapely Polygon/MultiPolygon em
+    coordenadas do CRS do landscape — não WGS84, ao contrário de
+    `ignition_points`, porque quem o usa já trabalha em projetadas: a
+    validação histórica, que parte de perímetros observados). Tem
+    precedência sobre `ignition_points`.
+
+    `frente_estabelecida`: sem aceleração inicial — o perímetro dado já é
+    uma frente em equilíbrio (ex. a meio de uma corrida observada).
+
+    `snapshot_hours`: horas (desde o início) em que se grava o perímetro.
+    Por omissão, as de SNAPSHOT_HOURS_CANDIDATES até `duration_h`.
+
+    `fogo_copas`: velocidade e intensidade com fogo de copas (Van Wagner
+    1977 + Cruz et al. 2005, ver crown_fire.py) na propagação e na grelha.
+    Desligado por omissão: no PT-FireSprd piorou os perímetros (a elipse
+    continua a de superfície) e o copado do landscape de produção ainda não
+    é fiável (COPADO_PLAN.md).
+
+    `modelo_lb`: alongamento da elipse, um de MODELOS_LB (ver lá).
 
     `fuel_moisture_table`: se dado (Initial Fuel Moistures .FMS FARSITE,
     ver fuel_moisture_table.py), substitui as humidades calculadas a
@@ -1293,8 +1438,10 @@ def run_simulation_sync(
         raise RuntimeError("rasterio e shapely são necessários para simulação espacial")
     if not weather_hourly:
         raise ValueError("weather_hourly não pode ser vazio")
+    if modelo_lb not in MODELOS_LB:
+        raise ValueError(f"modelo_lb desconhecido: {modelo_lb!r} (opções {MODELOS_LB})")
 
-    snapshot_hours = [h for h in SNAPSHOT_HOURS_CANDIDATES if h <= duration_h]
+    snapshot_hours = [h for h in (snapshot_hours or SNAPSHOT_HOURS_CANDIDATES) if 0 < h <= duration_h]
     if duration_h not in snapshot_hours:
         snapshot_hours.append(duration_h)
     snapshot_hours.sort()
@@ -1320,7 +1467,12 @@ def run_simulation_sync(
             )
             effective_resolution_m = coarsened_resolution_m
 
-        if ignition_points:
+        if ignition_polygon is not None:
+            ignition_points_proj = None
+            cx, cy = ignition_polygon.centroid.x, ignition_polygon.centroid.y
+            log.info("Simulação: ignição por polígono (%.1f ha) → centróide proj (%.0f, %.0f)",
+                     ignition_polygon.area / 1e4, cx, cy)
+        elif ignition_points:
             ignition_points_proj = _wgs84_list_to_proj(ignition_points, reader.crs)
             xs = [p[0] for p in ignition_points_proj]
             ys = [p[1] for p in ignition_points_proj]
@@ -1337,6 +1489,7 @@ def run_simulation_sync(
         grid = _build_ros_grid(
             reader, fuel_models, wx0, cx, cy, bbox_km, effective_resolution_m,
             fuel_moisture_table=fuel_moisture_table, wind_fields=wind_fields,
+            fogo_copas=fogo_copas,
         )
 
         log.info("Simulação: a propagar %.1fh (distance_resolution=%.1fm, %d snapshots meteo)...",
@@ -1345,6 +1498,10 @@ def run_simulation_sync(
             reader, fuel_models, weather_hourly, cx, cy, duration_h, snapshot_hours,
             effective_distance_resolution_m, ignition_points_proj,
             fuel_moisture_table=fuel_moisture_table, wind_fields=wind_fields,
+            ignition_polygon_proj=ignition_polygon,
+            frente_estabelecida=frente_estabelecida,
+            fogo_copas=fogo_copas,
+            modelo_lb=modelo_lb,
         )
 
         # Setas de direcção: grelha grosseira centrada na extensão do
