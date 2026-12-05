@@ -31,6 +31,7 @@ except ImportError:
     HAS_HTTPX = False
 
 from .schemas import WeatherConditions
+from .solar import e_dia
 from .waf import waf_albini_baughman
 
 log = logging.getLogger(__name__)
@@ -318,6 +319,7 @@ def estimate_fine_dead_moisture_pct(
     rh_pct: float,
     cloud_cover_pct: float,
     is_shaded: bool = False,
+    dia: bool = True,
 ) -> float:
     """
     Estimativa da humidade do combustível fino morto (1h) em percentagem.
@@ -325,6 +327,12 @@ def estimate_fine_dead_moisture_pct(
     Equações de Simard 1968 (Reference Fuel Moisture). A temperatura deve
     ser convertida para Fahrenheit conforme o artigo original.
     Limiares de RH: ≤10%, 11–50%, >50%.
+
+    `dia=False` (sol abaixo do horizonte): sem ajuste por exposição solar.
+    Antes, o ajuste olhava só para a nebulosidade, e uma noite de céu limpo
+    recebia o desconto de "sol" (até −2 pontos) — o combustível noturno
+    saía mais seco do que o equilíbrio com o ar. Encontrado na Fase 0 do
+    SIMULATION_COMBATE_NOITE_PLAN.md (2026-12-02).
     """
     T_f = temperature_c * 9.0 / 5.0 + 32.0  # Celsius → Fahrenheit
 
@@ -337,9 +345,11 @@ def estimate_fine_dead_moisture_pct(
 
     rfm = max(1.0, min(rfm, 40.0))
 
-    # Ajuste por exposição solar
+    # Ajuste por exposição solar — só com o sol acima do horizonte
     sun_factor = (100.0 - cloud_cover_pct) / 100.0
-    if not is_shaded and sun_factor > 0.5:
+    if not dia:
+        pass
+    elif not is_shaded and sun_factor > 0.5:
         rfm -= 2.0 * (sun_factor - 0.5) * 2.0
     elif is_shaded or sun_factor < 0.5:
         rfm += 1.0 * (1.0 - sun_factor)
@@ -370,6 +380,8 @@ def derive_fire_weather(
     live_h_pct: Optional[float] = None,
     live_w_pct: Optional[float] = None,
     fuel_bed_depth_ft: Optional[float] = None,
+    latitude: Optional[float] = None,
+    longitude: Optional[float] = None,
 ) -> WeatherConditions:
     """
     Enriquece WeatherConditions com derivadas necessárias para o motor de fogo:
@@ -442,6 +454,7 @@ def derive_fire_weather(
     m_1h = estimate_fine_dead_moisture_pct(
         wx.temperature_c, wx.relative_humidity_pct, wx.cloud_cover_pct,
         is_shaded=has_overstory,
+        dia=e_dia(wx.timestamp, *((latitude, longitude) if latitude is not None and longitude is not None else ())),
     )
     m_10h = 1.28 * m_1h
     m_100h = m_10h + 1.0
