@@ -75,6 +75,14 @@ Ponto de partida:
 
 ### F1 — Métricas por período e capacidade de extinção (grelha à hora de chegada)
 
+**FEITO (2026-12-07)** — `grelha_chegada.py`; ver a secção F1 do
+CLAUDE.md. Diferenças em relação ao plano abaixo:
+- a ROS por célula é a velocidade **normal** da frente, não a do vértice
+  (essa é a da cabeça);
+- as isócronas são a camada "Chegada" (cor contínua por t_h), não linhas;
+- não há polígonos dissolvidos por classe: as células levam a classe e o
+  MapLibre colore-as; mais de 20 000 células → blocos k×k.
+
 Decidido (2026-12-05): grelha à hora de chegada, com as classes de
 capacidade de extinção de `LIMIARES_EXTINCAO.md` (esquema de Alexander por
 omissão; Andrews & Rothermel como alternativa).

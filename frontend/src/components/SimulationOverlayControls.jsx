@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import { BASEMAP_LABEL, FUEL_MODEL_MIN_ZOOM } from '../basemaps'
-import { COLOR_LABELS, COLOR_STOPS, perimStyle, arrowsHour } from './SimulationMapLayers'
+import {
+  COLOR_LABELS, COLOR_STOPS, ARRIVAL_LABELS, ESQUEMA_LABELS,
+  perimStyle, arrowsHour, hasArrivalGrid, classStops, arrivalStops,
+} from './SimulationMapLayers'
 import { CollapsibleLegend, LegendRows, FuelModelLegendRows } from './SimulationPanels'
 
 // Coluna de controlos sobre o mapa, partilhada por SimulacaoView e
@@ -59,6 +62,7 @@ export function SimulationOverlayControls({
   result, layer, setLayer, opacity, setOpacity,
   showArrows, setShowArrows,
   visiblePerimeters, togglePerimeter,
+  esquema, setEsquema, hora, setHora,
 }) {
   // Combustível fechada por omissão (tabela de referência de 22 linhas);
   // a de outputs aberta, porque são só 5 classes e sem ela não se lê o
@@ -67,6 +71,17 @@ export function SimulationOverlayControls({
   const [outputLegendOpen, setOutputLegendOpen] = useState(true)
 
   const arrowsT = result ? arrowsHour(result, visiblePerimeters) : null
+  // Grelha à hora de chegada (resultados desde 2026-12): camadas de classe
+  // e de chegada e seletor de hora. Resultados antigos só têm ROS/FLI/Chama.
+  const arrival = hasArrivalGrid(result)
+  const layerLabels = arrival ? { ...COLOR_LABELS, ...ARRIVAL_LABELS } : COLOR_LABELS
+  const durationH = result?.meta?.duration_h || 0
+  const legendTitle = layer === 'classe'
+    ? `CAPACIDADE DE EXTINÇÃO · ${ESQUEMA_LABELS[esquema].toUpperCase()}`
+    : layer === 'chegada' ? 'HORA DE CHEGADA' : (COLOR_LABELS[layer] || '').toUpperCase()
+  const legendStops = layer === 'classe'
+    ? classStops(esquema, result?.extincao)
+    : layer === 'chegada' ? arrivalStops(durationH) : COLOR_STOPS[layer]
 
   return (
     <div style={{
@@ -131,23 +146,68 @@ export function SimulationOverlayControls({
         {result && (
           <>
             <Section>
-              <div style={{ display: 'flex', gap: 4 }}>
-                {Object.entries(COLOR_LABELS).map(([k, label]) => (
+              <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
+                {Object.entries(layerLabels).map(([k, label]) => (
                   <button key={k} className={`btn btn-ghost${layer === k ? ' active' : ''}`}
-                    style={{ fontSize: 9, padding: '3px 6px', flex: 1 }}
+                    style={{ fontSize: 9, padding: '3px 5px', flex: 1 }}
                     onClick={() => setLayer(k)}>
                     {label.split(' ')[0]}
                   </button>
                 ))}
               </div>
+              {layer === 'classe' && (
+                <div style={{ display: 'flex', gap: 3, marginTop: 4 }}>
+                  {Object.entries(ESQUEMA_LABELS).map(([k, label]) => (
+                    <button key={k} className={`btn btn-ghost${esquema === k ? ' active' : ''}`}
+                      style={{ fontSize: 8, padding: '2px 4px', flex: 1 }}
+                      title={k === 'alexander'
+                        ? 'Alexander & Lanoville (1989): 5 classes'
+                        : 'Andrews & Rothermel (1982), BehavePlus: 4 classes'}
+                      onClick={() => setEsquema(k)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
               <OpacityRow label="TRANSP. GRELHA" value={opacity} onChange={setOpacity} />
               <div style={{ marginTop: 5 }}>
-                <CollapsibleLegend title={COLOR_LABELS[layer].toUpperCase()}
+                <CollapsibleLegend title={legendTitle}
                   open={outputLegendOpen} onToggle={() => setOutputLegendOpen(o => !o)}>
-                  <LegendRows stops={COLOR_STOPS[layer]} />
+                  <LegendRows stops={legendStops} />
+                  {arrival && layer !== 'chegada' && (
+                    <div style={{ color: 'var(--dim)', marginTop: 3, lineHeight: 1.35 }}>
+                      Valores da frente que passou em cada célula (cabeça, flanco ou cauda).
+                      Cinzento: perímetro inicial.
+                    </div>
+                  )}
                 </CollapsibleLegend>
               </div>
             </Section>
+
+            {arrival && (
+              <Section>
+                {/* Seletor de hora: só as células que já tinham ardido. */}
+                <div style={{
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                  fontSize: 9, color: 'var(--muted)', fontFamily: 'var(--font-mono)',
+                }}>
+                  <span>ARDIDO ATÉ {hora == null ? 'AO FIM' : `t=${String(hora).replace('.', ',')}h`}</span>
+                  {hora != null && (
+                    <button className="btn btn-ghost" style={{ fontSize: 8, padding: '1px 5px' }}
+                      onClick={() => setHora(null)}>
+                      fim
+                    </button>
+                  )}
+                </div>
+                <input type="range" min={0} max={durationH} step={durationH > 6 ? 0.5 : 0.25}
+                  value={hora == null ? durationH : hora}
+                  onChange={e => {
+                    const v = parseFloat(e.target.value)
+                    setHora(v >= durationH ? null : v)
+                  }}
+                  style={{ width: '100%', cursor: 'pointer', marginTop: 4 }} />
+              </Section>
+            )}
 
             <Section>
               {/* A hora vai no rótulo: as setas são o campo de propagação

@@ -6,10 +6,10 @@ import { fetchFireDetail, postSimulate, getSimulationJob, fetchFuelModelAt } fro
 import { fmt, fmtDateTime, FUEL_MOISTURE_SCENARIO_LABEL } from '../constants'
 import {
   msToKmh,
-  initSimulationLayers, updateSimulationLayerStyle,
+  initSimulationLayers, updateSimulationLayerStyle, hasArrivalGrid,
   downloadGeoJSON, perimetersToFeatureCollection,
 } from '../components/SimulationMapLayers'
-import { ResultsTable, DurationSelect, FuelMoistureScenarioSelect, FileTextInput } from '../components/SimulationPanels'
+import { ResultsTable, PeriodsTable, DurationSelect, FuelMoistureScenarioSelect, FileTextInput } from '../components/SimulationPanels'
 import { SimulationOverlayControls } from '../components/SimulationOverlayControls'
 import { useResizableBottomPanel, ResizeHandle } from '../components/useResizableBottomPanel'
 import {
@@ -41,6 +41,9 @@ export default function SimulacaoView({ apiKey, theme }) {
   const [fire, setFire] = useState(null)
   const [basemap, setBasemap] = useState('osm')
   const [layer, setLayer] = useState('ros')
+  // Esquema das classes de extinção e hora do seletor (null = fim).
+  const [esquema, setEsquema] = useState('alexander')
+  const [hora, setHora] = useState(null)
   const [opacity, setOpacity] = useState(0.75)
   const [durationH, setDurationH] = useState(3)
   const [startTime, setStartTime] = useState('')
@@ -92,7 +95,7 @@ export default function SimulacaoView({ apiKey, theme }) {
     const map = mapRef.current
     if (!map) return
     addFuelModelLayer(map, { visible: showFuelModelRef.current, opacity: fuelModelOpacityRef.current })
-    if (result) initSimulationLayers(map, result, { layer, opacity, visiblePerimeters, showArrows })
+    if (result) initSimulationLayers(map, result, { layer, opacity, visiblePerimeters, showArrows, esquema, hora })
   }
 
   useEffect(() => {
@@ -185,13 +188,17 @@ export default function SimulacaoView({ apiKey, theme }) {
   // Novo resultado — todos os perímetros começam visíveis
   useEffect(() => {
     if (result) setVisiblePerimeters(new Set(result.perimeters.map(p => p.t_h)))
+    // Seletor de hora volta ao fim; resultados antigos (grelha da hora 0)
+    // não têm as camadas de classe e de chegada.
+    setHora(null)
+    if (result && !hasArrivalGrid(result)) setLayer(l => (l === 'classe' || l === 'chegada') ? 'ros' : l)
   }, [result])
 
   // Novo result (ou mapa ainda a carregar o estilo) — construção completa
   useEffect(() => {
     const map = mapRef.current
     if (!map || !result) return
-    const onReady = () => initSimulationLayers(map, result, { layer, opacity, visiblePerimeters, showArrows })
+    const onReady = () => initSimulationLayers(map, result, { layer, opacity, visiblePerimeters, showArrows, esquema, hora })
     if (map.isStyleLoaded()) onReady()
     else map.once('styledata', onReady)
   }, [result]) // eslint-disable-line
@@ -201,8 +208,8 @@ export default function SimulacaoView({ apiKey, theme }) {
   useEffect(() => {
     const map = mapRef.current
     if (!map || !result || !map.isStyleLoaded()) return
-    updateSimulationLayerStyle(map, result, { layer, opacity, visiblePerimeters, showArrows })
-  }, [layer, opacity, visiblePerimeters, showArrows]) // eslint-disable-line
+    updateSimulationLayerStyle(map, result, { layer, opacity, visiblePerimeters, showArrows, esquema, hora })
+  }, [layer, opacity, visiblePerimeters, showArrows, esquema, hora]) // eslint-disable-line
 
   function togglePerimeter(t_h) {
     setVisiblePerimeters(prev => {
@@ -306,6 +313,7 @@ export default function SimulacaoView({ apiKey, theme }) {
           opacity={opacity} setOpacity={setOpacity}
           showArrows={showArrows} setShowArrows={setShowArrows}
           visiblePerimeters={visiblePerimeters} togglePerimeter={togglePerimeter}
+          esquema={esquema} setEsquema={setEsquema} hora={hora} setHora={setHora}
         />
       </div>
 
@@ -478,6 +486,8 @@ export default function SimulacaoView({ apiKey, theme }) {
         )}
 
         {result && <ResultsTable perimeters={result.perimeters} weatherHourly={result.weather_hourly} />}
+
+        {result && <PeriodsTable periodos={result.periodos} extincao={result.extincao} esquema={esquema} />}
 
         {result && (
           <div style={{ display: 'flex', gap: 8 }}>

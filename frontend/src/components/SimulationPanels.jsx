@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { fmt, windDirText, FUEL_MOISTURE_SCENARIO_LABEL } from '../constants'
-import { msToKmh } from './SimulationMapLayers'
+import { msToKmh, classColors, ESQUEMA_LABELS } from './SimulationMapLayers'
 import { FUEL_MODELS, FUEL_MODEL_GROUP_ORDER } from '../basemaps'
 
 // Painéis de apresentação partilhados entre SimulacaoView (ligada a
@@ -247,6 +247,119 @@ export function ResultsTable({ perimeters, weatherHourly = [] }) {
       </table>
       <div style={{ fontSize: 9, color: 'var(--dim)', marginTop: 4, fontFamily: 'var(--font-mono)' }}>
         * ROS/FLI/Chama máx entre os vértices activos do perímetro nesse instante · barbelas de vento/rajada usam a mesma direção (Open-Meteo não dá direção separada para a rajada)
+      </div>
+    </div>
+  )
+}
+
+// Tabela por período da grelha à hora de chegada (result.periodos, ver
+// grelha_chegada.resumo_periodos). Um período = intervalo entre dois
+// perímetros. A classe da cabeça é a pior da cabeça; a dos flancos é a
+// dominante. Clicar numa linha mostra o texto de capacidade de extinção.
+const TD = { padding: '5px 8px', whiteSpace: 'nowrap' }
+const PERIOD_HEADERS = [
+  ['Período', ''], ['Área', 'ha no fim'], ['Cresc.', 'ha/h'], ['Perím.', 'm/h'],
+  ['ROS', 'máx · p90'], ['FLI', 'máx · p90'], ['Chama', 'máx · p90'],
+  ['Cabeça', 'classe'], ['Flancos', 'classe'], ['Frente', '% por classe'], ['Copas', 'ha'],
+]
+
+function fmtHora(v) {
+  return fmt(v, v % 1 ? 1 : 0)
+}
+
+function ClassBadge({ classe, cores, classes }) {
+  if (classe == null) return <span style={{ color: 'var(--dim)' }}>—</span>
+  const nome = classes?.[String(classe)]?.nome
+  return (
+    <span title={nome} style={{
+      display: 'inline-block', minWidth: 18, textAlign: 'center', borderRadius: 3,
+      padding: '1px 5px', fontWeight: 700, color: '#111',
+      background: cores[classe - 1], border: '1px solid rgba(128,128,128,.45)',
+    }}>
+      {classe}
+    </span>
+  )
+}
+
+// Barra empilhada: % da frente em cada classe e parada (cinzento).
+function FrontBar({ pct, parada, cores }) {
+  if (!pct) return '—'
+  const partes = [...pct.map((v, i) => [v, cores[i], `classe ${i + 1}`]), [parada || 0, '#9ca3af', 'parada']]
+  return (
+    <div style={{ display: 'flex', width: 110, height: 10, borderRadius: 2, overflow: 'hidden',
+      border: '1px solid rgba(128,128,128,.45)' }}
+      title={partes.filter(([v]) => v > 0).map(([v, , n]) => `${n}: ${fmt(v, 0)} %`).join(' · ')}>
+      {partes.map(([v, c, n]) => v > 0 && <div key={n} style={{ width: `${v}%`, background: c }} />)}
+    </div>
+  )
+}
+
+export function PeriodsTable({ periodos, extincao, esquema }) {
+  const [aberto, setAberto] = useState(null)
+  if (!periodos?.length) return null
+  const cores = classColors(esquema, extincao)
+  const classes = extincao?.classes?.[esquema] || {}
+  const texto = c => c == null ? null : classes[String(c)]
+  return (
+    <div>
+      <div style={{ fontFamily: 'var(--font-mono)', fontSize: 9, color: 'var(--muted)', marginBottom: 6 }}>
+        COMPORTAMENTO E CAPACIDADE DE EXTINÇÃO POR PERÍODO · {ESQUEMA_LABELS[esquema].toUpperCase()}
+      </div>
+      <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+        <thead>
+          <tr style={{ borderBottom: '1px solid var(--border)' }}>
+            {PERIOD_HEADERS.map(([h, u]) => (
+              <th key={h} style={{ padding: '4px 8px', textAlign: 'left', color: 'var(--muted)', fontWeight: 400, fontSize: 9 }}>
+                {h}{u && <div style={{ color: 'var(--dim)', fontSize: 8 }}>{u}</div>}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {periodos.map((p, k) => {
+            const e = p.extincao?.[esquema] || {}
+            const cab = texto(e.cabeca), fla = texto(e.flancos)
+            const open = aberto === k
+            return [
+              <tr key={k} onClick={() => setAberto(open ? null : k)}
+                style={{ borderBottom: open ? 'none' : '1px solid rgba(37,52,39,.3)', cursor: 'pointer' }}
+                title="Clique para ver a capacidade de extinção">
+                <td style={{ ...TD, color: 'var(--accent2)', fontWeight: 700 }}>
+                  {open ? '▾' : '▸'} {fmtHora(p.t0_h)}–{fmtHora(p.t1_h)} h
+                </td>
+                <td style={TD}>{fmt(p.area_ha, 0)}</td>
+                <td style={TD}>{fmt(p.ha_h, 1)}</td>
+                <td style={TD}>{fmt(p.perimetro_m_h, 0)}</td>
+                <td style={{ ...TD, color: 'var(--warn)' }}>{fmt(p.ros_max_m_min, 1)} · {fmt(p.ros_p90_m_min, 1)}</td>
+                <td style={{ ...TD, color: 'var(--warn)' }}>{fmt(p.fli_max_kw_m, 0)} · {fmt(p.fli_p90_kw_m, 0)}</td>
+                <td style={{ ...TD, color: 'var(--warn)' }}>{fmt(p.chama_max_m, 1)} · {fmt(p.chama_p90_m, 1)}</td>
+                <td style={TD}><ClassBadge classe={e.cabeca} cores={cores} classes={classes} /></td>
+                <td style={TD}><ClassBadge classe={e.flancos} cores={cores} classes={classes} /></td>
+                <td style={TD}><FrontBar pct={e.pct} parada={p.frente_parada_pct} cores={cores} /></td>
+                <td style={TD}>{fmt(p.copas_ha, 0)}</td>
+              </tr>,
+              open && (
+                <tr key={`${k}-txt`} style={{ borderBottom: '1px solid rgba(37,52,39,.3)' }}>
+                  <td colSpan={PERIOD_HEADERS.length} style={{ padding: '2px 8px 8px 22px', fontSize: 11, lineHeight: 1.45, whiteSpace: 'normal' }}>
+                    {cab && <div><b>Cabeça: classe {e.cabeca} — {cab.nome}.</b> {cab.texto}</div>}
+                    {fla && <div><b>Flancos: classe {e.flancos} — {fla.nome}.</b> {fla.texto}</div>}
+                    {!cab && !fla && <div style={{ color: 'var(--dim)' }}>Frente parada no fim do período.</div>}
+                    <div style={{ color: 'var(--dim)', marginTop: 3 }}>
+                      Área ardida no período por classe:{' '}
+                      {(e.area_ha || []).map((a, i) => `${i + 1}: ${fmt(a, 1)} ha`).join(' · ')}
+                      {p.copas_ha > 0 && ` · com aviso de copas: ${fmt(p.copas_ha, 1)} ha`}
+                    </div>
+                  </td>
+                </tr>
+              ),
+            ]
+          })}
+        </tbody>
+      </table>
+      <div style={{ fontSize: 9, color: 'var(--dim)', marginTop: 4, fontFamily: 'var(--font-mono)' }}>
+        * ROS/FLI/chama das células que arderam no período (velocidade da frente em cada ponto, não só a da cabeça) ·
+        Cabeça/Flancos/Frente: estado da frente no fim do período · Copas: FLI acima do limiar de Van Wagner, só aviso
+        (copado do landscape por validar)
       </div>
     </div>
   )

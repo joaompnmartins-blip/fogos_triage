@@ -131,6 +131,7 @@ pode estar a 15-20 km). A função `fogos_weather_to_conditions` em
 - `test_e2e_postgres.py` — cadeia completa (precisa de Postgres; sem
   Docker, um Postgres+PostGIS temporário via `mamba create -p ~/pgtest
   postgresql postgis` serve)
+- `test_grelha_chegada.py` — grelha à hora de chegada (geometria sintética)
 - `test_triage_freeze.py`, `test_extincao.py`, `test_paragem_noite.py`,
   `test_copas_projecoes.py` — sem Postgres
 - `test_open_meteo.py` — fluxo de meteo (precisa de Postgres)
@@ -247,6 +248,38 @@ CSV. Sem esse limite a harmónica extrapola para −354% em Janeiro.
 - Frontend: marcador arrastável ou clique no mapa, "Repor local da
   ocorrência". Avisos para coordenada provisória, não combustível e
   desvio > 5 km. Botão "Simular" também nos cartões da Lista.
+
+## Grelha à hora de chegada e capacidade de extinção por período (F1)
+
+- `grelha_chegada.py` substitui a grelha da hora 0 (`_build_ros_grid`,
+  removida). É preenchida dentro do `_propagate`: em cada passo, as células
+  por arder junto à frente que ficaram dentro do polígono recebem `t_h` e
+  os valores do ponto da frente mais próximo. Em cada perímetro há uma
+  varrida completa. Só onde arde; não depende do `bbox_km`.
+- **ROS local ≠ ROS do vértice.** O `ros` de cada vértice em `verts` é o
+  da cabeça (Rothermel na direção máxima). A grelha usa a velocidade
+  **normal** (deslocamento de Richards projetado na normal à frente) e
+  FLI = FLI_cabeça × R_local / R_cabeça. É isso que distingue cabeça,
+  flancos e cauda.
+- Aviso de copas por célula: FLI local ≥ I₀ de Van Wagner com a CBH do
+  píxel. Só sinal (o copado do COS 2025 dá avisos a mais).
+- O resultado traz `pixel_grid` (células com `t_h`, `ros_m_min`, `fi_kw_m`,
+  `flame_m`, `classe` de Alexander, `classe_ar`, `copas`; `inicial` no
+  perímetro dado), `periodos` (um por intervalo entre perímetros: área,
+  ha/h, m/h, ROS/FLI/chama máx e p90, área por classe, % da frente por
+  classe, classe da cabeça e dos flancos, copas) e `extincao` (limiares e
+  textos de `extincao.py`). Mais de 20 000 células → blocos k×k no GeoJSON
+  (as estatísticas usam sempre a grelha fina).
+- Cabeça = pontos da frente com R_local/R_cabeça ≥ 0.6 (classe = a pior);
+  flancos = 0.2–0.6 (classe = a dominante).
+- Custo: +12% sobre a propagação a 10 m. Sem a grelha antiga (~17 s), a
+  simulação fica mais rápida do que antes.
+- Interface: camadas "Classe" (Alexander / Andrews & Rothermel) e
+  "Chegada", seletor "ardido até t", tabela por período com o texto de
+  capacidade de extinção. Resultados antigos abrem com ROS/FLI/Chama.
+- `scripts/comparacao_anepc/simula.py` resume a `pixel_grid`: desde o F1
+  são valores da frente local (mais baixos do que os da cabeça), não
+  comparáveis com corridas anteriores.
 
 ## Landscape
 

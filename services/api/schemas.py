@@ -395,7 +395,14 @@ class WeatherHourlyPoint(BaseModel):
 
 class SimulationResultDetail(BaseModel):
     perimeters: list[PerimeterSnapshot]
+    # Grelha à hora de chegada (células ardidas com t_h, ROS/FLI/chama
+    # locais, classes de extinção e aviso de copas). Resultados anteriores
+    # a 2026-12 têm a grelha da hora 0, sem t_h.
     pixel_grid: dict
+    # Resumo por intervalo entre perímetros (grelha_chegada.resumo_periodos)
+    # e limiares/textos das classes de extinção — vazios em resultados antigos.
+    periodos: list[dict] = []
+    extincao: dict = {}
     spread_arrows: dict = {}
     weather_hourly: list[WeatherHourlyPoint] = []
     meta: dict

@@ -2,6 +2,10 @@
 
 **Nota: plano apenas — nada implementado até ser pedido explicitamente.**
 
+**Substituído (2026-12-07)** pela grelha à hora de chegada (F1,
+`grelha_chegada.py`): cada célula tem o comportamento da hora em que ardeu
+e calcula-se só onde arde.
+
 Sequência do trabalho das setas de propagação (commit `7fba95f`), que
 passaram a ser calculadas por instantâneo com a meteo de cada hora. A
 grelha de cor ROS/FLI/Chama ficou por converter e continua a ser o único

@@ -58,6 +58,74 @@ export const COLOR_STOPS = Object.fromEntries(
   ]),
 )
 
+// --- Grelha à hora de chegada (F1, grelha_chegada.py) ----------------------
+// Cada célula tem t_h (hora de chegada), o comportamento LOCAL da frente
+// que lá passou (cabeça, flanco ou cauda) e as classes de capacidade de
+// extinção dos dois esquemas (`classe` = Alexander, `classe_ar` = Andrews &
+// Rothermel). As células do perímetro inicial (`inicial`) não têm
+// comportamento: ficam a cinzento em vez de passarem pela classe mais baixa.
+export const ARRIVAL_LABELS = { classe: 'Classe', chegada: 'Chegada' }
+export const ESQUEMA_LABELS = { alexander: 'Alexander', andrews_rothermel: 'Andrews & Rothermel' }
+const INICIAL_COLOR = '#9ca3af'
+// Mesma rampa das outras camadas; com 4 classes (A&R) salta o verde-claro,
+// para a classe mais alta ser sempre vermelha.
+const CLASS_COLORS_BY_N = {
+  5: CLASS_COLORS,
+  4: [CLASS_COLORS[0], CLASS_COLORS[2], CLASS_COLORS[3], CLASS_COLORS[4]],
+}
+// Hora de chegada: grandeza ordenada → rampa sequencial de um só matiz
+// (cedo claro, tarde escuro), contínua.
+const ARRIVAL_RAMP = ['#fde68a', '#f59e0b', '#b45309', '#451a03']
+
+export function hasArrivalGrid(result) {
+  return !!(result?.extincao?.classes && result?.periodos?.length)
+}
+
+export function classColors(esquema, extincao) {
+  const n = Object.keys(extincao?.classes?.[esquema] || {}).length || 5
+  return CLASS_COLORS_BY_N[n] || CLASS_COLORS
+}
+
+export function classStops(esquema, extincao) {
+  const classes = extincao?.classes?.[esquema] || {}
+  const cores = classColors(esquema, extincao)
+  return Object.entries(classes).map(([c, { nome }], i) => ({ v: `${c} · ${nome}`, c: cores[i] }))
+}
+
+export function arrivalStops(durationH) {
+  const d = durationH || 1
+  return ARRIVAL_RAMP.map((c, i) => ({
+    v: `${fmtH((d * i) / (ARRIVAL_RAMP.length - 1))} h`, c,
+  }))
+}
+
+function fmtH(v) {
+  return (Math.round(v * 10) / 10).toString().replace('.', ',')
+}
+
+function _colorExpr(layer, { esquema, durationH, extincao }) {
+  let expr
+  if (layer === 'classe') {
+    const cores = classColors(esquema, extincao)
+    const prop = esquema === 'andrews_rothermel' ? 'classe_ar' : 'classe'
+    expr = ['step', ['coalesce', ['get', prop], 1], cores[0]]
+    cores.slice(1).forEach((c, i) => expr.push(i + 2, c))
+  } else if (layer === 'chegada') {
+    const d = durationH || 1
+    expr = ['interpolate', ['linear'], ['coalesce', ['get', 't_h'], 0]]
+    ARRIVAL_RAMP.forEach((c, i) => expr.push((d * i) / (ARRIVAL_RAMP.length - 1), c))
+    return expr  // as células iniciais também têm hora (0)
+  } else {
+    expr = COLOR_EXPRS[layer]
+  }
+  return ['case', ['has', 'inicial'], INICIAL_COLOR, expr]
+}
+
+// Seletor de hora: só as células que arderam até `hora` (null = todas).
+function _pixelFilter(hora) {
+  return hora == null ? null : ['<=', ['coalesce', ['get', 't_h'], 0], hora]
+}
+
 // Rampa sequencial (tempo decorrido é uma grandeza ordenada) — um único
 // matiz, claro→escuro, entre os mesmos extremos usados antes (âncoras
 // visuais já conhecidas na app: laranja cedo → vermelho-escuro tarde).
@@ -188,7 +256,7 @@ function _arrowFilter(result, visiblePerimeters) {
 // inevitável nesse caso). Para simples mudanças de camada/transparência/
 // visibilidade sobre o MESMO result, usar updateSimulationLayerStyle —
 // muito mais barato (não mexe em sources).
-export function initSimulationLayers(map, result, { layer, opacity, visiblePerimeters, showArrows }) {
+export function initSimulationLayers(map, result, { layer, opacity, visiblePerimeters, showArrows, esquema, hora }) {
   // getLayer/getSource + removeLayer/removeSource, não try/catch: o
   // MapLibre não lança excepção para um id inexistente, dispara um evento
   // 'error' interno que é impresso na consola quando não há listener —
@@ -201,12 +269,14 @@ export function initSimulationLayers(map, result, { layer, opacity, visiblePerim
 
   if (result.pixel_grid) {
     map.addSource('sim-pixels', { type: 'geojson', data: result.pixel_grid })
+    const pixelFilter = _pixelFilter(hora)
     map.addLayer({
       id: 'sim-pixels-fill',
       type: 'fill',
       source: 'sim-pixels',
+      ...(pixelFilter ? { filter: pixelFilter } : {}),
       paint: {
-        'fill-color': COLOR_EXPRS[layer],
+        'fill-color': _colorExpr(layer, { esquema, durationH: result.meta?.duration_h, extincao: result.extincao }),
         'fill-opacity': opacity,
       },
     })
@@ -264,10 +334,12 @@ export function initSimulationLayers(map, result, { layer, opacity, visiblePerim
 // remove/adiciona sources ou layers. Usar para qualquer mudança que não
 // seja um novo `result` (trocar camada ROS/FLI/Chama, arrastar o slider
 // de transparência, mostrar/esconder perímetros, ligar/desligar setas).
-export function updateSimulationLayerStyle(map, result, { layer, opacity, visiblePerimeters, showArrows }) {
+export function updateSimulationLayerStyle(map, result, { layer, opacity, visiblePerimeters, showArrows, esquema, hora }) {
   if (map.getLayer('sim-pixels-fill')) {
-    map.setPaintProperty('sim-pixels-fill', 'fill-color', COLOR_EXPRS[layer])
+    map.setPaintProperty('sim-pixels-fill', 'fill-color',
+      _colorExpr(layer, { esquema, durationH: result.meta?.duration_h, extincao: result.extincao }))
     map.setPaintProperty('sim-pixels-fill', 'fill-opacity', opacity)
+    map.setFilter('sim-pixels-fill', _pixelFilter(hora))
   }
   if (map.getLayer('sim-arrows-line')) {
     map.setLayoutProperty('sim-arrows-line', 'visibility', showArrows ? 'visible' : 'none')

@@ -36,11 +36,12 @@ try:
 except ImportError:
     HAS_RASTERIO = False
 
-from .crown_fire import crown_fire
+from .crown_fire import crown_fire, intensidade_critica
 from .engine import _max_spread_direction_from_phi, _rothermel_direct
 from .fuel_models import FuelModelPT, SCOTT_BURGAN_NB_RANGE, normalize_fuel_model_num
 from .fuel_moisture_table import FuelMoistureRow
 from .fuel_moisture_table import lookup as _lookup_fuel_moisture
+from .grelha_chegada import Frente, GrelhaChegada, info_extincao
 from .landscape import LandscapeReader, LandscapeRasters
 from .schemas import FireType, WeatherConditions
 from .waf import waf_albini_baughman
@@ -71,19 +72,12 @@ PERIM_SPACING_MIN_FACTOR = 0.5
 PERIM_SPACING_MAX_FACTOR = 2.0
 
 # Limite de vértices do perímetro — protege tempo de cálculo quando o
-# espaçamento é fino (10m) e o fogo cresce muito. Ao contrário da grelha
-# (limitada por bbox_km), o tamanho final do perímetro não é conhecido à
-# partida, por isso o ajuste é feito em runtime: se excedido, o
+# espaçamento é fino (10m) e o fogo cresce muito. O tamanho final do
+# perímetro não é conhecido à partida, por isso o ajuste é feito em runtime: se excedido, o
 # espaçamento efetivo é multiplicado por PERIM_COARSEN_FACTOR para as
 # iterações seguintes (unidirecional — não relaxa de volta).
 MAX_PERIMETER_VERTICES = 3000
 PERIM_COARSEN_FACTOR = 1.5
-
-# Limite de células da grelha ROS (bbox completo, antes do clip ao
-# perímetro) — protege tempo de cálculo e tamanho do payload quando a
-# resolução nativa do landscape file é fina (ex. 10m) e o bbox pedido é
-# grande. Se excedido, resolution_m é ajustada para cima.
-MAX_GRID_CELLS = 500_000
 
 # Candidatos a horas de snapshot do perímetro — filtrados por <= duration_h
 # (mais duration_h no fim, se ainda não incluída). Cobre durações até 24h.
@@ -278,22 +272,6 @@ def _amostra_copado(arrays: dict, nodata: dict, row_idx, col_idx) -> tuple:
     return _banda("canopy_cover"), _banda("stand_height", 0.1)
 
 
-def _amostra_combustivel_copas(arrays: dict, nodata: dict, row_idx, col_idx) -> tuple:
-    """(altura da base da copa m, densidade da copa kg/m³) nos pontos dados,
-    NaN sem dado — mesmas escalas do LandscapeReader (dm e kg/m³ × 100)."""
-    def _banda(nome: str, escala: float):
-        arr = arrays.get(nome)
-        if arr is None:
-            return np.full(row_idx.shape, np.nan)
-        vals = arr[row_idx, col_idx].astype(float)
-        nd = nodata.get(nome)
-        if nd is not None:
-            vals = np.where(vals == nd, np.nan, vals)
-        return vals * escala
-
-    return _banda("canopy_base_height", 0.1), _banda("canopy_bulk_density", 0.01)
-
-
 def _copas_no_pixel(
     ros_m_min: float, fi_kw: float, I_R: float, sigma: float,
     cbh_m: Optional[float], cbd_kg_m3: Optional[float], altura_m: Optional[float],
@@ -316,147 +294,6 @@ def _copas_no_pixel(
 def _ou_none(v: float) -> Optional[float]:
     """NaN -> None, para o WAF distinguir "sem dado" de "zero"."""
     return None if math.isnan(v) else float(v)
-
-
-def _build_ros_grid(
-    reader: LandscapeReader,
-    fuel_models: dict[int, FuelModelPT],
-    weather: WeatherConditions,
-    cx_proj: float, cy_proj: float,
-    bbox_km: float,
-    resolution_m: float,
-    fuel_moisture_table: Optional[dict[int, FuelMoistureRow]] = None,
-    wind_fields=None,
-    fogo_copas: bool = False,
-) -> dict:
-    """
-    Constrói uma GeoJSON FeatureCollection com uma célula por ponto de grelha
-    (ros, fi, chama, copas). Calculado para toda a grelha; clip ao perímetro
-    feito depois. Com `fogo_copas`, ROS/FLI/chama incluem o fogo de copas
-    (crown_fire.py) e `copas` diz o tipo (0 superfície, 1 passivo, 2 ativo).
-
-    `slope` e `fuel_model` entram no Rothermel de superfície; `canopy_cover`
-    e `stand_height` entram no WAF, que decide quanto do vento chega à
-    chama. Todas lidas uma única vez para todo o bbox via
-    `LandscapeReader.read_window`, em vez de uma leitura rasterio por ponto
-    da grelha.
-    """
-    half = bbox_km * 500.0
-    min_x, max_x = cx_proj - half, cx_proj + half
-    min_y, max_y = cy_proj - half, cy_proj + half
-
-    arrays, nodata, window_transform = reader.read_window(
-        ["slope", "fuel_model", "canopy_cover", "stand_height",
-         "canopy_base_height", "canopy_bulk_density"],
-        min_x, min_y, max_x, max_y,
-    )
-    slope_arr = arrays.get("slope")
-    fuel_arr = arrays.get("fuel_model")
-    if slope_arr is None or fuel_arr is None:
-        log.warning("Simulação: landscape file sem bandas slope/fuel_model")
-        return {"type": "FeatureCollection", "features": []}
-    height, width = slope_arr.shape
-
-    xs = np.arange(cx_proj - half + resolution_m / 2, cx_proj + half, resolution_m)
-    ys = np.arange(cy_proj - half + resolution_m / 2, cy_proj + half, resolution_m)
-    xx, yy = np.meshgrid(xs, ys)
-    pts_x = xx.ravel()
-    pts_y = yy.ravel()
-
-    # (x, y) -> (linha, coluna) dentro da janela lida — raster north-up,
-    # sem rotação, pelo que a inversão do transform é aritmética direta.
-    col_idx = np.clip(
-        ((pts_x - window_transform.c) / window_transform.a).astype(int), 0, width - 1
-    )
-    row_idx = np.clip(
-        ((pts_y - window_transform.f) / window_transform.e).astype(int), 0, height - 1
-    )
-
-    slope_raw = slope_arr[row_idx, col_idx].astype(float)
-    fuel_raw = fuel_arr[row_idx, col_idx]
-
-    slope_nodata = nodata.get("slope")
-    fuel_nodata = nodata.get("fuel_model")
-    slope_deg = (slope_raw if slope_nodata is None
-                 else np.where(slope_raw == slope_nodata, 0.0, slope_raw))
-    fuel_num = (fuel_raw.astype(int) if fuel_nodata is None
-                else np.where(fuel_raw == fuel_nodata, 98, fuel_raw).astype(int))
-    # Códigos NB Scott & Burgan (91-99, urbano/água/agrícola/...) → FM98,
-    # mesmo tratamento de "não combustível" em toda a app (ver fuel_models.py).
-    fuel_num = np.where(
-        (fuel_num >= SCOTT_BURGAN_NB_RANGE.start) & (fuel_num < SCOTT_BURGAN_NB_RANGE.stop),
-        98, fuel_num,
-    )
-
-    lons, lats = rio_transform(reader.crs, "EPSG:4326", pts_x, pts_y)
-
-    default_m_1h   = (weather.fuel_moisture_1h_pct   or 8.0)  / 100.0
-    default_m_10h  = (weather.fuel_moisture_10h_pct  or 9.0)  / 100.0
-    default_m_100h = (weather.fuel_moisture_100h_pct or 10.0) / 100.0
-    default_m_lh   = (weather.fuel_moisture_live_h_pct or 100.0) / 100.0
-    default_m_lw   = (weather.fuel_moisture_live_w_pct or 100.0) / 100.0
-    vento_20ft = _vento_20ft_uniforme(weather)
-    cob_pts, alt_pts = _amostra_copado(arrays, nodata, row_idx, col_idx)
-    cbh_pts, cbd_pts = _amostra_combustivel_copas(arrays, nodata, row_idx, col_idx)
-
-    features = []
-    d_lat = resolution_m / 111320.0
-    # A grelha é toda da hora 0 (ver wx0 em run_simulation_sync), por isso
-    # o campo amostrado também é o da hora 0. Passar a grelha a horária é
-    # assunto de SIMULATION_HOURLY_GRID_PLAN.md, não deste plano.
-    for xg, yg, lon, lat, slope, fnum, cob, alt, cbh, cbd in zip(
-        pts_x, pts_y, lons, lats, slope_deg, fuel_num, cob_pts, alt_pts, cbh_pts, cbd_pts
-    ):
-        vento_20ft_p, _ = _vento_20ft_no_ponto(
-            wind_fields, float(xg), float(yg), 0, vento_20ft, 0.0,
-        )
-        fm = fuel_models.get(int(fnum))
-        copas = 0
-        if fm is None or fm.is_empty:
-            ros, fi, flame = 0.0, 0.0, 0.0
-        else:
-            wind_mf_p = _midflame_no_ponto(
-                vento_20ft_p, fm, _ou_none(cob), _ou_none(alt),
-            )
-            try:
-                m_1h, m_10h, m_100h, m_lh, m_lw = _point_moisture(
-                    fuel_moisture_table, int(fnum),
-                    default_m_1h, default_m_10h, default_m_100h, default_m_lh, default_m_lw,
-                )
-                ros, fi, _, _, I_R, sigma, _ = _rothermel_direct(
-                    fm, m_1h, m_10h, m_100h, m_lh, m_lw,
-                    wind_midflame_ms=wind_mf_p,
-                    slope_degrees=float(slope),
-                )
-                flame = 0.0775 * fi ** 0.46 if fi > 0 else 0.0
-                if fogo_copas and ros > 0:
-                    ros, fi, flame, copas = _copas_no_pixel(
-                        ros, fi, I_R, sigma, _ou_none(cbh), _ou_none(cbd), _ou_none(alt),
-                        vento_20ft_p, m_1h,
-                    )
-            except Exception:
-                ros, fi, flame, copas = 0.0, 0.0, 0.0, 0
-
-        d_lon = resolution_m / (111320.0 * math.cos(math.radians(lat)))
-        square = [
-            [lon - d_lon, lat - d_lat],
-            [lon + d_lon, lat - d_lat],
-            [lon + d_lon, lat + d_lat],
-            [lon - d_lon, lat + d_lat],
-            [lon - d_lon, lat - d_lat],
-        ]
-        features.append({
-            "type": "Feature",
-            "geometry": {"type": "Polygon", "coordinates": [square]},
-            "properties": {
-                "ros_m_min": round(ros, 3),
-                "fi_kw_m":   round(fi, 1),
-                "flame_m":   round(flame, 2),
-                "copas":     copas,
-            },
-        })
-
-    return {"type": "FeatureCollection", "features": features}
 
 
 # Densidade fixa da grelha de setas de direcção — independente de
@@ -498,11 +335,8 @@ def _build_direction_arrows(
     (n_per_side² por instantâneo, aritmética pura).
 
     Densidade fixa (n_per_side × n_per_side) sobre o bbox dado —
-    ao contrário da grelha de cor (_build_ros_grid, até MAX_GRID_CELLS),
-    decimar setas a partir dessa grelha não é fiável porque
-    _clip_grid_to_perimeter() já a recorta ao perímetro final, quebrando
-    a indexação linha/coluna regular. Uma segunda grelha grosseira,
-    calculada à parte, evita o problema.
+    independente da grelha à hora de chegada (grelha_chegada.py), que só
+    tem as células ardidas e não serve para decimar setas.
 
     O bbox (`min_x..max_y`) deve cobrir a extensão do perímetro final,
     não o bbox de visualização pedido pelo utilizador (`bbox_km`) — este
@@ -654,7 +488,7 @@ def _clip_grid_to_perimeter(grid_geojson: dict, perimeter_geojson: dict) -> dict
 
 # ---------------------------------------------------------------------------
 # Cache de terreno para a propagação — evita 1 leitura rasterio por vértice
-# por timestep (mesmo padrão de _build_ros_grid, mas re-lida sob demanda
+# por timestep (uma leitura de janela por bloco, re-lida sob demanda
 # à medida que o perímetro cresce, em vez de uma única vez para um bbox fixo).
 # ---------------------------------------------------------------------------
 
@@ -818,6 +652,7 @@ def _propagate(
     frente_estabelecida: bool = False,
     fogo_copas: bool = False,
     modelo_lb: str = MODELO_LB_OMISSAO,
+    grelha: Optional[GrelhaChegada] = None,
 ) -> tuple[list[PerimeterSnapshot], bool]:
     """Propaga o fogo usando Richards (1990); devolve snapshots do perímetro.
 
@@ -836,6 +671,9 @@ def _propagate(
 
     Devolve (snapshots, perimeter_resolution_coarsened) — o segundo
     valor indica se MAX_PERIMETER_VERTICES foi alguma vez atingido.
+
+    grelha: se dada, é preenchida com a hora de chegada e o comportamento
+    local da frente em cada célula (grelha_chegada.py).
     """
     proj_crs = reader.crs
 
@@ -883,6 +721,14 @@ def _propagate(
 
     terrain_cache = _refresh_terrain_cache(reader, verts)
 
+    if grelha is not None:
+        # Perímetro inicial dado: já ardido, sem comportamento conhecido.
+        # Ignição pontual/linha: t = 0, valores da 1.ª frente.
+        grelha.marcar_poligono(ignition_shape, 0.0, None,
+                               inicial=ignition_polygon_proj is not None)
+        grelha.registar_frente(0.0, None, ignition_shape)
+    ultima_frente: Optional[Frente] = None
+
     snapshots: list[PerimeterSnapshot] = []
     merge_stats: dict = {}
     snap_idx = 0
@@ -906,6 +752,7 @@ def _propagate(
             snap = _make_snapshot(verts, snap_minutes[snap_idx] / 60.0, proj_crs)
             if snap:
                 snapshots.append(snap)
+                _registar_instantaneo(grelha, snap.t_h, ultima_frente, accumulated_poly)
             snap_idx += 1
 
         # --- timestep dinâmico (FARSITE "distance resolution") ---
@@ -924,6 +771,17 @@ def _propagate(
 
         n = len(verts)
         new_verts = []
+        # Frente deste passo, para a grelha: velocidade normal e FLI
+        # locais, ROS da cabeça e aviso de copas, por vértice.
+        f_ros: list[float] = []
+        f_fli: list[float] = []
+        f_cab: list[float] = []
+        f_cop: list[bool] = []
+        avanco_max = 0.0
+
+        def _parado(x, y):
+            new_verts.append((x, y, 0.0, 0.0))
+            f_ros.append(0.0); f_fli.append(0.0); f_cab.append(0.0); f_cop.append(False)
 
         for i in range(n):
             x_cur, y_cur, ros_cur, _ = verts[i]
@@ -951,7 +809,7 @@ def _propagate(
             fm = fuel_models.get(normalize_fuel_model_num(fuel_num))
 
             if fm is None or fm.is_empty:
-                new_verts.append((x_cur, y_cur, 0.0, 0.0))
+                _parado(x_cur, y_cur)
                 continue
 
             # Vento local em duas metades: o vento a 20 pés — do campo
@@ -984,11 +842,11 @@ def _propagate(
                         vento_20ft_p, m_1h,
                     )
             except Exception:
-                new_verts.append((x_cur, y_cur, 0.0, 0.0))
+                _parado(x_cur, y_cur)
                 continue
 
             if ros_m_min <= 0:
-                new_verts.append((x_cur, y_cur, 0.0, 0.0))
+                _parado(x_cur, y_cur)
                 continue
 
             # Aceleração / desaceleração (FARSITE eq. [29]-[33])
@@ -1027,6 +885,28 @@ def _propagate(
             )
             new_verts.append((x_cur + Xt * dt, y_cur + Yt * dt, ros_step, fi_step))
 
+            if grelha is not None:
+                # Velocidade normal: o deslocamento de Richards projetado na
+                # normal à frente (a tangente vem dos vizinhos). O ros_step é
+                # o da cabeça; nos flancos e na cauda a frente avança menos.
+                tx, ty = x_next - x_prev, y_next - y_prev
+                norma = math.hypot(tx, ty)
+                r_loc = abs(Xt * ty - Yt * tx) / norma if norma > 1e-9 else math.hypot(Xt, Yt)
+                r_loc = min(r_loc, ros_step)
+                fi_loc = fi_step * r_loc / ros_step if ros_step > 0 else 0.0
+                f_ros.append(r_loc)
+                f_fli.append(fi_loc)
+                f_cab.append(ros_step)
+                f_cop.append(bool(cbh_m and cbd and cbh_m > 0 and cbd > 0
+                                  and fi_loc >= intensidade_critica(cbh_m)))
+                avanco_max = max(avanco_max, math.hypot(Xt, Yt) * dt)
+
+        if grelha is not None:
+            frente_passo = Frente.de_listas(
+                [v[0] for v in new_verts], [v[1] for v in new_verts],
+                f_ros, f_fli, f_cab, f_cop,
+            )
+
         verts = new_verts
         t += dt
         verts, accumulated_poly = _merge_into_accumulated(verts, accumulated_poly, merge_stats)
@@ -1052,6 +932,10 @@ def _propagate(
             if HAS_SHAPELY and len(verts) >= 3:
                 accumulated_poly = _accumulated_from_verts(verts)
 
+        if grelha is not None:
+            grelha.atualizar(accumulated_poly, t / 60.0, frente_passo, avanco_max)
+            ultima_frente = frente_passo
+
         if len(verts) < 3:
             log.warning("Simulação: polígono degenerado após fusão/rediscretização a t=%.1f min", t)
             break
@@ -1060,6 +944,7 @@ def _propagate(
         snap = _make_snapshot(verts, snap_minutes[snap_idx] / 60.0, proj_crs)
         if snap:
             snapshots.append(snap)
+            _registar_instantaneo(grelha, snap.t_h, ultima_frente, accumulated_poly)
         snap_idx += 1
 
     # Um perímetro congelado dá perímetros iguais entre snapshots com o
@@ -1074,6 +959,17 @@ def _propagate(
         )
 
     return snapshots, coarsened
+
+
+def _registar_instantaneo(grelha: Optional[GrelhaChegada], t_h: float,
+                          frente: Optional[Frente], poly) -> None:
+    """Num instantâneo: varrida completa da grelha (apanha células que o
+    teste local de cada passo deixou escapar) e estado da frente."""
+    if grelha is None or poly is None:
+        return
+    if frente is not None:
+        grelha.marcar_poligono(poly, t_h, frente)
+    grelha.registar_frente(t_h, frente, poly)
 
 
 def _make_snapshot(verts: list, t_h: float, proj_crs) -> Optional[PerimeterSnapshot]:
@@ -1395,7 +1291,7 @@ def run_simulation_sync(
     Por omissão, as de SNAPSHOT_HOURS_CANDIDATES até `duration_h`.
 
     `fogo_copas`: velocidade e intensidade com fogo de copas (Van Wagner
-    1977 + Cruz et al. 2005, ver crown_fire.py) na propagação e na grelha.
+    1977 + Cruz et al. 2005, ver crown_fire.py) na propagação.
     Desligado por omissão: no PT-FireSprd piorou os perímetros (a elipse
     continua a de superfície) e o copado do landscape de produção ainda não
     é fiável (COPADO_PLAN.md).
@@ -1410,18 +1306,15 @@ def run_simulation_sync(
     humidades a toda a simulação independentemente do combustível local.
 
     weather_hourly: lista com um WeatherConditions derivado por hora de simulação
-    (índice 0 = hora de ignição, 1 = t+1h, …).  A grelha ROS é calculada
-    com a meteo inicial (índice 0).
+    (índice 0 = hora de ignição, 1 = t+1h, …).
 
     `rasters`/`multiband_path`: exatamente um dos dois (mesmo contrato de
     `LandscapeReader.__init__`).
 
-    `resolution_m`: se None (default), usa a resolução nativa do landscape
-    file carregado (10m). Sujeito a
-    `MAX_GRID_CELLS` — se `bbox_km` × resolução implicar mais células do
-    que o orçamento, a resolução é ajustada para cima automaticamente; a
-    resolução pedida e a efetivamente usada ficam registadas em `meta`.
-    Aplica-se apenas à grelha ROS/FLI/chama visualizada, não ao perímetro.
+    `resolution_m`: célula da grelha à hora de chegada (grelha_chegada.py);
+    se None (default), a resolução nativa do landscape file (10m). A
+    grelha só cobre o que arde; se o GeoJSON passar MAX_CELULAS_SAIDA,
+    sai agregado (`meta.grid_output_resolution_m`). Não mexe no perímetro.
 
     `distance_resolution_m`: se None (default), usa também a resolução
     nativa do landscape file. Controla o espaçamento dos vértices do
@@ -1434,8 +1327,7 @@ def run_simulation_sync(
     — comportamento idêntico ao anterior. Se dado, `(lat, lon)` são
     ignorados para a forma inicial (mas continuam a ir para `meta`); 1
     ponto = ignição pontual "livre" noutro local, 2+ = linha de ignição
-    (buffer ao longo da linha — ver `_propagate`). A grelha ROS é
-    centrada no centróide dos pontos dados.
+    (buffer ao longo da linha — ver `_propagate`).
     """
     if not HAS_RASTERIO or not HAS_SHAPELY:
         raise RuntimeError("rasterio e shapely são necessários para simulação espacial")
@@ -1459,17 +1351,6 @@ def run_simulation_sync(
             distance_resolution_m if distance_resolution_m is not None else reader.native_resolution_m
         )
 
-        grid_side_cells = (bbox_km * 1000.0) / effective_resolution_m
-        if grid_side_cells * grid_side_cells > MAX_GRID_CELLS:
-            coarsened_resolution_m = (bbox_km * 1000.0) / math.sqrt(MAX_GRID_CELLS)
-            log.warning(
-                "Simulação: %.1fm em %.1fkm implicaria %.0f células "
-                "(limite %d) — resolução ajustada para %.1fm",
-                effective_resolution_m, bbox_km,
-                grid_side_cells * grid_side_cells, MAX_GRID_CELLS, coarsened_resolution_m,
-            )
-            effective_resolution_m = coarsened_resolution_m
-
         if ignition_polygon is not None:
             ignition_points_proj = None
             cx, cy = ignition_polygon.centroid.x, ignition_polygon.centroid.y
@@ -1487,13 +1368,9 @@ def run_simulation_sync(
             cx, cy = _wgs84_to_proj(lat, lon, reader.crs)
             log.info("Simulação: ignição (%.4f, %.4f) → proj (%.0f, %.0f)", lat, lon, cx, cy)
 
-        log.info("Simulação: a calcular grelha %.1fm (%.0f×%.0f km)...",
-                 effective_resolution_m, bbox_km, bbox_km)
-        grid = _build_ros_grid(
-            reader, fuel_models, wx0, cx, cy, bbox_km, effective_resolution_m,
-            fuel_moisture_table=fuel_moisture_table, wind_fields=wind_fields,
-            fogo_copas=fogo_copas,
-        )
+        # Grelha à hora de chegada, preenchida durante a propagação, só
+        # onde arde (substitui a antiga grelha da hora 0 sobre o bbox).
+        grelha = GrelhaChegada(effective_resolution_m, cx, cy)
 
         log.info("Simulação: a propagar %.1fh (distance_resolution=%.1fm, %d snapshots meteo)...",
                  duration_h, effective_distance_resolution_m, len(weather_hourly))
@@ -1505,7 +1382,10 @@ def run_simulation_sync(
             frente_estabelecida=frente_estabelecida,
             fogo_copas=fogo_copas,
             modelo_lb=modelo_lb,
+            grelha=grelha,
         )
+        pixel_grid, grelha_res_m = grelha.geojson(reader.crs)
+        periodos = grelha.resumo_periodos()
 
         # Setas de direcção: grelha grosseira centrada na extensão do
         # perímetro FINAL (não no bbox_km de visualização, tipicamente
@@ -1541,15 +1421,13 @@ def run_simulation_sync(
     if not snapshots:
         raise RuntimeError("Simulação não produziu perímetros válidos")
 
-    final_perim = snapshots[-1].polygon_wgs84
-    clipped_grid = _clip_grid_to_perimeter(grid, final_perim)
     # As setas já vêm recortadas ao perímetro de cada hora (ver
-    # _build_direction_arrows), todos contidos no final — não se recorta
-    # outra vez.
+    # _build_direction_arrows).
     clipped_arrows = arrows
 
-    log.info("Simulação concluída: %d perímetros, %d células, %d setas",
-             len(snapshots), len(clipped_grid["features"]), len(clipped_arrows["features"]))
+    log.info("Simulação concluída: %d perímetros, %d células (%.0f m), %d setas",
+             len(snapshots), len(pixel_grid["features"]), grelha_res_m,
+             len(clipped_arrows["features"]))
 
     return {
         "perimeters": [
@@ -1561,7 +1439,12 @@ def run_simulation_sync(
             }
             for s in snapshots
         ],
-        "pixel_grid": clipped_grid,
+        # Células ardidas com a hora de chegada e o comportamento local
+        # da frente (grelha_chegada.py); `periodos` resume-as por
+        # intervalo entre perímetros; `extincao` traz limiares e textos.
+        "pixel_grid": pixel_grid,
+        "periodos": periodos,
+        "extincao": info_extincao(),
         "spread_arrows": clipped_arrows,
         "weather_hourly": [
             {
@@ -1578,8 +1461,10 @@ def run_simulation_sync(
         ],
         "meta": {
             "bbox_km":               bbox_km,
-            "resolution_m":          effective_resolution_m,
+            "resolution_m":          effective_resolution_m,   # grelha de cálculo
             "resolution_requested_m": requested_resolution_m,  # None = nativa do landscape file
+            "grid_kind":             "arrival",                # grelha à hora de chegada (F1)
+            "grid_output_resolution_m": grelha_res_m,          # > resolution_m se agregada
             "distance_resolution_m": effective_distance_resolution_m,
             "distance_resolution_requested_m": requested_distance_resolution_m,  # None = nativa
             "perimeter_resolution_coarsened": perimeter_coarsened,
