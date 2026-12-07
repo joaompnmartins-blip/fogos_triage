@@ -432,3 +432,36 @@ Observado: HPA_obs = FRE/área/f_rad (f_rad = 0.15, Wooster et al. 2005); I_obs 
 - **Teto atual ~0.29–0.30 ≈ anel nulo no agregado; ~0.37 vs 0.28 com a direção certa.** A forma deixou de ser o problema; o que resta é a direção (23–37% dos períodos fora de 45°) e a falta de amplitude dinâmica (pequenos sobrestimados, grandes subestimados) — abrandamento/combate/paragem e, para os grandes, a cabeça.
 
 Recomendação: `alexander_10m` passa a ser o melhor modelo de forma; adotar como omissão no simulador em conjunto com rajadas (ou com o vento que o simulador usa em produção, a confirmar). Copas no simulador só depois de rever o teto de CBD.
+
+## Resultados — perímetros com os modelos de combustível de 2015 (2026-12-07)
+
+Landscape por fogo com o combustível todo da COS 2015 (`scripts/validacao_ptfiresprd/landscape_2015.py`):
+- tabela de equivalências, regadio 93 do landscape de produção;
+- copado = mediana por classe COS 2015 em píxeis não ardidos;
+- relevo do landscape de produção;
+- margem de 10 km.
+
+Variante rajadas + borda_chuva + alexander_10m, `perimetros.py --landscape-2015`. Saídas em `validacao_out/landscape_2015/`. Valores com vegetação atual (COS 2025) → combustível 2015:
+
+| Grupo | Sørensen | Razão de área | Área dentro de ×2 | > nulo | 2015 melhor | n |
+|---|---|---|---|---|---|---|
+| Todos | 0.26 → 0.25 | 0.70 → 0.88 | 35% → 29% | 47% → 47% | 40% | 164 |
+| 2017 | 0.22 → 0.19 | 0.41 → 0.33 | 29% → 23% | 37% → 32% | 28% | 65 |
+| Outros anos | 0.32 → 0.31 | 1.02 → 1.60 | 38% → 32% | 54% → 57% | 48% | 99 |
+| 15/10/2017 | 0.11 → 0.09 | 0.15 → 0.13 | 17% → 13% | 23% → 17% | 30% | 30 |
+
+Razão de área por tercil de área observada:
+
+| Tercil | Atual | 2015 |
+|---|---|---|
+| Pequenos | 1.95 | 2.81 |
+| Médios | 0.88 | 1.22 |
+| Grandes | 0.34 | 0.31 |
+
+- Forma e direção quase iguais: C/L 2.36 (obs 2.39); direção < 45° em 63%.
+- Com direção certa: S 0.36, 66% acima do nulo.
+
+Leitura:
+- O combustível de 2015 não melhora os perímetros. A amplitude piora: os pequenos crescem mais e os grandes continuam pequenos.
+- Em 2017 piora: mais pinhal (227) com o copado a abrigar o vento, e sem fogo de copas. É o mesmo achado 4 da Fase 1.
+- Fora de 2017, a área sobe (×1.6) e a sobreposição fica igual.

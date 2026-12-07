@@ -60,6 +60,7 @@ from fogos_triage.simulation import MODELOS_LB, run_simulation_sync  # noqa: E40
 # sufixo. Fixo aqui, e não a omissão do simulador (alexander_10m desde
 # 2026-12-07), para os ficheiros de validacao_out/ continuarem a corresponder.
 LB_SEM_SUFIXO = "anderson_meia_chama"
+LANDSCAPE_2015 = SAIDA.parent / "landscape_2015"
 from fogos_triage.triage import gust_weather  # noqa: E402
 from fogos_triage.weather import derive_fire_weather  # noqa: E402
 
@@ -146,6 +147,9 @@ def main() -> None:
     ap.add_argument("--copas", action="store_true",
                     help="fogo de copas no simulador (crown_fire.py); sem isto, só superfície "
                          "como na Fase 2 v1")
+    ap.add_argument("--landscape-2015", action="store_true",
+                    help="landscape de cada fogo com os modelos de combustível da COS 2015 "
+                         "(validacao_out/landscape_2015/<fogo>.tif, ver landscape_2015.py)")
     ap.add_argument("--lb", default=LB_SEM_SUFIXO, choices=MODELOS_LB,
                     help="modelo do alongamento da elipse (simulation.MODELOS_LB)")
     args = ap.parse_args()
@@ -162,13 +166,16 @@ def main() -> None:
     sufixo = (("rajadas" if args.rajadas else "sust")
               + ("+borda_chuva" if args.lfmc == "borda_chuva" else "")
               + ("+copas" if args.copas else "")
-              + ("" if args.lb == LB_SEM_SUFIXO else f"+{args.lb}"))
+              + ("" if args.lb == LB_SEM_SUFIXO else f"+{args.lb}")
+              + ("+cos2015" if args.landscape_2015 else ""))
+    # Com o combustível de 2015, as saídas ficam junto aos landscapes de 2015.
+    saida = LANDSCAPE_2015 if args.landscape_2015 else SAIDA
     if args.fogo:
         sufixo += f"_{args.fogo}"
     # Gravação por período em ficheiros .parcial: uma corrida interrompida
     # retoma onde parou (os períodos já gravados são saltados).
-    csv_parcial = SAIDA / f"perimetros_{sufixo}.parcial.csv"
-    gpkg_parcial = SAIDA / f"perimetros_{sufixo}.parcial.gpkg"
+    csv_parcial = saida / f"perimetros_{sufixo}.parcial.csv"
+    gpkg_parcial = saida / f"perimetros_{sufixo}.parcial.gpkg"
     feitos = set()
     if csv_parcial.exists():
         anteriores = pd.read_csv(csv_parcial)
@@ -194,7 +201,8 @@ def main() -> None:
         try:
             res = run_simulation_sync(
                 c.y, c.x, wx, fuel_models, duracao,
-                multiband_path=str(LANDSCAPE), bbox_km=1.0, resolution_m=100.0,
+                multiband_path=str(LANDSCAPE_2015 / f"{nome}.tif" if args.landscape_2015 else LANDSCAPE),
+                bbox_km=1.0, resolution_m=100.0,
                 distance_resolution_m=RESOLUCAO_PERIMETRO_M,
                 ignition_polygon=ignicao, frente_estabelecida=True,
                 snapshot_hours=horas_snap, fogo_copas=args.copas, modelo_lb=args.lb,
@@ -239,8 +247,8 @@ def main() -> None:
         log.warning("Nenhum período simulado.")
         return
     df = pd.read_csv(csv_parcial)
-    df.to_csv(SAIDA / f"perimetros_{sufixo}.csv", index=False)
-    gpd.read_file(gpkg_parcial).to_file(SAIDA / f"perimetros_{sufixo}.gpkg", driver="GPKG")
+    df.to_csv(saida / f"perimetros_{sufixo}.csv", index=False)
+    gpd.read_file(gpkg_parcial).to_file(saida / f"perimetros_{sufixo}.gpkg", driver="GPKG")
     csv_parcial.unlink()
     gpkg_parcial.unlink()
 
