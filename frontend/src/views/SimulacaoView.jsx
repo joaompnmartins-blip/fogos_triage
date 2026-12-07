@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { fetchFireDetail, postSimulate, getSimulationJob } from '../api'
+import { fetchFireDetail, postSimulate, getSimulationJob, fetchFuelModelAt } from '../api'
 import { fmt, fmtDateTime, FUEL_MOISTURE_SCENARIO_LABEL } from '../constants'
 import {
   msToKmh,
@@ -14,7 +14,23 @@ import { SimulationOverlayControls } from '../components/SimulationOverlayContro
 import { useResizableBottomPanel, ResizeHandle } from '../components/useResizableBottomPanel'
 import {
   basemapStyle, addFuelModelLayer, setFuelModelLayerVisible, setFuelModelLayerOpacity,
+  FUEL_MODELS,
 } from '../basemaps'
+
+// Distância de grande círculo (m) entre dois [lat, lon].
+function distanciaM([lat1, lon1], [lat2, lon2]) {
+  const r = 6371008.8, rad = Math.PI / 180
+  const dp = (lat2 - lat1) * rad, dl = (lon2 - lon1) * rad
+  const a = Math.sin(dp / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dl / 2) ** 2
+  return 2 * r * Math.asin(Math.min(1, Math.sqrt(a)))
+}
+
+function fmtDistancia(m) {
+  return m < 1000 ? `${fmt(m, 0)} m` : `${fmt(m / 1000, 1)} km`
+}
+
+// Acima disto avisa-se: provavelmente não é o mesmo fogo (PORTUGAL_PLAN F2).
+const AVISO_DESVIO_IGNICAO_M = 5000
 
 export default function SimulacaoView({ apiKey, theme }) {
   const { fireId } = useParams()
@@ -39,6 +55,13 @@ export default function SimulacaoView({ apiKey, theme }) {
   const [result, setResult] = useState(null)
   const [error, setError] = useState(null)
   const [visiblePerimeters, setVisiblePerimeters] = useState(new Set())
+  // Ignição editada no mapa ([lat, lon]); null = coordenada da ocorrência.
+  const [ignition, setIgnition] = useState(null)
+  // Modelo de combustível sob o marcador (GET /tiles/fuel-model/point).
+  const [ignitionFuel, setIgnitionFuel] = useState(null)
+  const ignitionMarkerRef = useRef(null)
+  const occurrenceMarkerRef = useRef(null)
+  const isRunningRef = useRef(false)
   const [showArrows, setShowArrows] = useState(true)
   const [showFuelModel, setShowFuelModel] = useState(false)
   const [fuelModelOpacity, setFuelModelOpacity] = useState(0.7)
@@ -87,15 +110,45 @@ export default function SimulacaoView({ apiKey, theme }) {
     // avisar quando o overlay de combustível não tem tiles a este nível.
     setMapZoom(map.getZoom())
     map.on('zoomend', () => setMapZoom(map.getZoom()))
-    new maplibregl.Marker({ color: '#ef4444' })
+    // Ignição: marcador arrastável (ou clique no mapa). O da ocorrência
+    // (cinzento) só aparece quando a ignição sai do sítio dela.
+    const ignitionMarker = new maplibregl.Marker({ color: '#ef4444', draggable: true })
       .setLngLat([fire.longitude, fire.latitude])
       .addTo(map)
+    ignitionMarker.on('dragend', () => {
+      const { lat, lng } = ignitionMarker.getLngLat()
+      setIgnition([lat, lng])
+    })
+    ignitionMarkerRef.current = ignitionMarker
+    occurrenceMarkerRef.current = new maplibregl.Marker({ color: '#94a3b8', scale: 0.75 })
+      .setLngLat([fire.longitude, fire.latitude])
+    map.on('click', e => {
+      if (isRunningRef.current) return
+      setIgnition([e.lngLat.lat, e.lngLat.lng])
+    })
     // Registado UMA vez: dispara no carregamento inicial e em cada
     // setStyle({ diff: false }) do efeito de basemap (ver lá porquê).
     map.on('style.load', () => setupLayersFnRef.current?.())
     mapRef.current = map
     return () => { map.remove(); mapRef.current = null }
   }, [fire])
+
+  // Ignição mudou (ou repôs-se): move o marcador, mostra/esconde o da
+  // ocorrência e pergunta o combustível sob o ponto.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !fire) return
+    const pt = ignition || [fire.latitude, fire.longitude]
+    ignitionMarkerRef.current?.setLngLat([pt[1], pt[0]])
+    if (ignition) occurrenceMarkerRef.current?.addTo(map)
+    else occurrenceMarkerRef.current?.remove()
+    let cancelado = false
+    setIgnitionFuel(null)
+    fetchFuelModelAt(pt[0], pt[1])
+      .then(info => { if (!cancelado) setIgnitionFuel(info) })
+      .catch(() => { if (!cancelado) setIgnitionFuel({ error: true }) })
+    return () => { cancelado = true }
+  }, [ignition, fire])
 
   useEffect(() => {
     const map = mapRef.current
@@ -210,6 +263,7 @@ export default function SimulacaoView({ apiKey, theme }) {
         weatherStreamText,
         fuelMoistureTableText,
         startTime,
+        ignition,
       })
       setJobStatus(job.status)
       startPolling(job.job_id)
@@ -223,6 +277,10 @@ export default function SimulacaoView({ apiKey, theme }) {
 
   const triage = fire.triage
   const isRunning = jobStatus === 'pending' || jobStatus === 'running'
+  isRunningRef.current = isRunning
+  const occurrencePoint = [fire.latitude, fire.longitude]
+  const ignitionOffsetM = ignition ? distanciaM(ignition, occurrencePoint) : 0
+  const ignitionOutside = ignitionFuel && ignitionFuel.inside === false
 
   return (
     <div ref={rootRef} style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -335,9 +393,38 @@ export default function SimulacaoView({ apiKey, theme }) {
             Vento de terreno (WindNinja)
           </label>
 
+          <div style={{ minWidth: 220 }}>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 9, color: 'var(--muted)', marginBottom: 4 }}>
+              IGNIÇÃO
+            </div>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}
+              title="Arraste o marcador vermelho ou clique no mapa para mudar o ponto de ignição">
+              {ignition
+                ? <>Editada · {fmtDistancia(ignitionOffsetM)} da ocorrência</>
+                : <>Local da ocorrência</>}
+              {ignitionFuel && ignitionFuel.fuel_model != null && (
+                <span style={{ color: 'var(--muted)' }}>
+                  {` · FM${ignitionFuel.fuel_model_raw}`}
+                  {FUEL_MODELS[ignitionFuel.fuel_model_raw] ? ` ${FUEL_MODELS[ignitionFuel.fuel_model_raw].label}` : ''}
+                </span>
+              )}
+            </div>
+            {ignition ? (
+              <button className="btn btn-ghost" disabled={isRunning}
+                style={{ fontSize: 10, padding: '2px 8px', marginTop: 3 }}
+                onClick={() => setIgnition(null)}>
+                ↺ Repor local da ocorrência
+              </button>
+            ) : (
+              <div style={{ fontFamily: 'var(--font-mono)', fontSize: 9, color: 'var(--dim)', marginTop: 3 }}>
+                Arraste o marcador ou clique no mapa para mudar
+              </div>
+            )}
+          </div>
+
           <button
             className="btn btn-primary"
-            disabled={isRunning || !triage}
+            disabled={isRunning || !triage || ignitionOutside}
             onClick={handleSimulate}
             style={{ padding: '6px 18px', alignSelf: 'flex-end' }}
           >
@@ -352,6 +439,30 @@ export default function SimulacaoView({ apiKey, theme }) {
             </span>
           )}
         </div>
+
+        {!ignition && triage?.coord_provisional && (
+          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--warn)' }}>
+            Coordenada provisória da fogos.pt (muitas vezes o centro da localidade). Se souber
+            onde está o fogo, arraste o marcador para lá.
+          </div>
+        )}
+        {ignitionOutside && (
+          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--danger)' }}>
+            ✗ A ignição está fora da área coberta pelo landscape (Portugal continental).
+          </div>
+        )}
+        {ignitionFuel && ignitionFuel.inside && !ignitionFuel.burnable && (
+          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--warn)' }}>
+            A ignição cai em não combustível
+            ({FUEL_MODELS[ignitionFuel.fuel_model_raw]?.label || `FM${ignitionFuel.fuel_model_raw}`}): o fogo
+            pode não se propagar. Mova o marcador para a vegetação mais próxima.
+          </div>
+        )}
+        {ignitionOffsetM > AVISO_DESVIO_IGNICAO_M && (
+          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--warn)' }}>
+            A ignição está a {fmtDistancia(ignitionOffsetM)} da ocorrência — confirme que é o mesmo fogo.
+          </div>
+        )}
 
         {error && (
           <div style={{ color: 'var(--danger)', fontFamily: 'var(--font-mono)', fontSize: 11 }}>
@@ -393,6 +504,7 @@ export default function SimulacaoView({ apiKey, theme }) {
                 : ' · Humidade: calculada'}
             {triage && ` · Triagem: ${fmtDateTime(triage.computed_at)}`}
             {result.meta.start_time && ` · Início: ${fmtDateTime(result.meta.start_time)}`}
+            {result.meta.ignition_offset_m > 1 && ` · Ignição editada (${fmtDistancia(result.meta.ignition_offset_m)} da ocorrência)`}
             {` · Resolução: ${result.meta.resolution_m}m`}
             {result.meta.wind_field_source === 'windninja'
               ? ` · Vento: terreno (${result.meta.wind_field_runs} corridas)`

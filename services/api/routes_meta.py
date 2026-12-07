@@ -149,23 +149,35 @@ async def create_simulation(
         )
         duration_h, paragem = _paragem(payload, historico)
 
+        # Ignição: a editada no mapa (F2) ou a coordenada atual da
+        # ocorrência — a última que a fogos.pt deu, não a 1.ª.
+        occ_lat, occ_lon = occ["latitude"], occ["longitude"]
+        if payload.ignition_lat is not None:
+            lat, lon = payload.ignition_lat, payload.ignition_lon
+        else:
+            lat, lon = occ_lat, occ_lon
+        offset_m = _distancia_m(lat, lon, occ_lat, occ_lon)
+
         job_id = str(uuid.uuid4())
         await conn.execute(
             """
             INSERT INTO simulation_jobs (
-                job_id, fire_id, duration_h, parameters_json, status
+                job_id, fire_id, duration_h, parameters_json, status,
+                ignition_lat, ignition_lon, occurrence_lat, occurrence_lon
             )
-            VALUES ($1, $2, $3, $4, 'pending')
+            VALUES ($1, $2, $3, $4, 'pending', $5, $6, $7, $8)
             """,
             job_id, payload.fire_id, duration_h, payload.model_dump(),
+            lat, lon, occ_lat, occ_lon,
         )
         now = datetime.now(timezone.utc)
 
     asyncio.create_task(_run_and_update(
         job_id=job_id,
         pool=pool,
-        lat=occ["latitude"],
-        lon=occ["longitude"],
+        lat=lat,
+        lon=lon,
+        occurrence_point=(occ_lat, occ_lon),
         wind_speed_ms=wind_speed,
         wind_dir_deg=wind_dir,
         wind_midflame_ms=occ["wind_midflame_ms"] or wind_speed * 0.4,
@@ -195,7 +207,21 @@ async def create_simulation(
         status="pending",
         requested_at=now,
         duration_h=duration_h,
+        ignition_lat=lat,
+        ignition_lon=lon,
+        occurrence_lat=occ_lat,
+        occurrence_lon=occ_lon,
+        ignition_offset_m=offset_m,
     )
+
+
+def _distancia_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Distância de grande círculo (m), para o desvio da ignição editada."""
+    r = 6371008.8
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return round(2 * r * math.asin(min(1.0, math.sqrt(a))), 1)
 
 
 def _paragem(payload: SimulationRequest, historico) -> tuple:
@@ -277,6 +303,16 @@ async def get_simulation_job(
         duration_h=row["duration_h"],
         error_message=row["error_message"],
         result=result,
+        ignition_lat=row.get("ignition_lat"),
+        ignition_lon=row.get("ignition_lon"),
+        occurrence_lat=row.get("occurrence_lat"),
+        occurrence_lon=row.get("occurrence_lon"),
+        ignition_offset_m=(
+            _distancia_m(row["ignition_lat"], row["ignition_lon"],
+                         row["occurrence_lat"], row["occurrence_lon"])
+            if row.get("ignition_lat") is not None and row.get("occurrence_lat") is not None
+            else None
+        ),
     )
 
 
@@ -306,6 +342,7 @@ async def _run_and_update(
     start_time: Optional[datetime] = None,
     use_windninja: bool = False,
     paragem: Optional[dict] = None,
+    occurrence_point: Optional[tuple[float, float]] = None,
 ):
     """Task em background: corre simulação e grava resultado no DB."""
     async with pool.acquire() as conn:
@@ -345,6 +382,16 @@ async def _run_and_update(
             rasters_kwargs = {"multiband_path": os.path.join(landscape_dir, landscape_file)}
         else:
             rasters_kwargs = {"rasters": LandscapeRasters.from_directory(landscape_dir)}
+
+        # A ignição pode ter sido arrastada no mapa (F2): confirma-se que
+        # cai dentro do landscape antes de gastar tempo com a meteo.
+        from fogos_triage.landscape import LandscapeReader
+        with LandscapeReader(**rasters_kwargs) as _reader:
+            if not _reader.contains(lat, lon):
+                raise ValueError(
+                    f"Ignição em (lat {lat:.4f}, lon {lon:.4f}) fora da área coberta "
+                    "pelo landscape — escolha um ponto em Portugal continental."
+                )
 
         fuel_dict = load_fuel_models_csv(
             os.environ.get("FUEL_MODELS_CSV", "/data/fuel_models_pt.csv")
@@ -538,6 +585,10 @@ async def _run_and_update(
         result["meta"]["start_time"] = (
             start_time.isoformat() if start_time and not weather_stream_text else None
         )
+        # Ignição editada (F2): de onde partiu a simulação face à ocorrência.
+        if occurrence_point is not None:
+            result["meta"]["occurrence_point"] = list(occurrence_point)
+            result["meta"]["ignition_offset_m"] = _distancia_m(lat, lon, *occurrence_point)
 
         async with pool.acquire() as conn:
             await conn.execute(

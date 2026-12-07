@@ -96,6 +96,7 @@ _MIGRATIONS = [
     "005_vigilancia_terminated.sql",
     "006_triage_coords.sql",
     "007_triagem_provisoria.sql",
+    "008_simulacao_ignicao.sql",
 ]
 
 

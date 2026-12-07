@@ -66,7 +66,7 @@ export async function fetchFireHistory(apiKey, fireId) {
 
 export async function postSimulate(apiKey, fireId, {
   duration_h = 3, wind_speed_ms, wind_direction_deg, useGusts, useWindninja, fuelMoistureScenario, bbox_km,
-  weatherStreamText, fuelMoistureTableText, startTime,
+  weatherStreamText, fuelMoistureTableText, startTime, ignition,
 } = {}) {
   const res = await fetch(`${API_BASE}/simulate`, {
     method: 'POST',
@@ -83,8 +83,21 @@ export async function postSimulate(apiKey, fireId, {
       weather_stream_text: weatherStreamText || null,
       fuel_moisture_table_text: fuelMoistureTableText || null,
       start_time: startTime || null,
+      // Ignição editada no mapa ([lat, lon]); null = coordenada da ocorrência
+      ignition_lat: ignition ? ignition[0] : null,
+      ignition_lon: ignition ? ignition[1] : null,
     }),
   })
+  if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`)
+  return res.json()
+}
+
+// Modelo de combustível num ponto (sem API key, como os tiles)
+export async function fetchFuelModelAt(lat, lon) {
+  const url = new URL(`${API_BASE}/tiles/fuel-model/point`, window.location.origin)
+  url.searchParams.set('lat', lat)
+  url.searchParams.set('lon', lon)
+  const res = await fetch(url)
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`)
   return res.json()
 }

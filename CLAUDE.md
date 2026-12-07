@@ -54,7 +54,7 @@ docker compose up api -d --build
 
 # Testes que não precisam de Postgres
 python tests/test_pipeline.py
-python tests/test_api_integration.py    # 28 testes
+python tests/test_api_integration.py    # 36 testes
 
 # Testes que precisam de Postgres a correr
 export DATABASE_URL=postgresql://localhost/fogos
@@ -233,6 +233,20 @@ CSV. Sem esse limite a harmónica extrapola para −354% em Janeiro.
   foi assim que foi validada contra o SGIF.
 - `scripts/validacao_ptfiresprd/perimetros.py` mantém `--lb
   anderson_meia_chama` por omissão, para os nomes das saídas não mudarem.
+
+## Simulação a partir da ocorrência: ignição editável (F2)
+
+- `POST /simulate` aceita `ignition_lat`/`ignition_lon` (os dois ou
+  nenhum). Sem eles, usa a coordenada atual da ocorrência (a última da
+  fogos.pt). O job confirma que o ponto está dentro do landscape.
+- `simulation_jobs` guarda o ponto usado e o da ocorrência (migração 008).
+  O `meta` do resultado traz `occurrence_point` e `ignition_offset_m`.
+- `GET /tiles/fuel-model/point?lat=&lon=` (sem API key, como os tiles)
+  devolve o modelo sob o marcador: `fuel_model_raw` distingue urbano,
+  regadio, água e rocha; `burnable` e `inside`.
+- Frontend: marcador arrastável ou clique no mapa, "Repor local da
+  ocorrência". Avisos para coordenada provisória, não combustível e
+  desvio > 5 km. Botão "Simular" também nos cartões da Lista.
 
 ## Landscape
 

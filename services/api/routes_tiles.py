@@ -13,7 +13,7 @@ import os
 from pathlib import Path
 
 import numpy as np
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from .deps import APIConfig, get_config
 
@@ -240,6 +240,63 @@ async def get_fuel_model_tile(z: int, x: int, y: int, config: APIConfig = Depend
         log.warning("Não consegui gravar tile em cache (%s): %s", cache_path, exc)
 
     return Response(content=png_bytes, media_type="image/png")
+
+
+def _fuel_model_at(config: APIConfig, lat: float, lon: float) -> dict:
+    from fogos_triage.fuel_models import (
+        NON_BURNABLE_FUEL_MODEL_NUM, normalize_fuel_model_num,
+    )
+    from fogos_triage.landscape import LandscapeRasters, LandscapeReader, ensure_landscape
+
+    ensure_landscape(
+        landscape_dir=config.landscape_dir,
+        r2_account_id=config.r2_account_id,
+        r2_access_key_id=config.r2_access_key_id,
+        r2_secret_access_key=config.r2_secret_access_key,
+        r2_bucket=config.r2_bucket,
+        r2_prefix=config.r2_prefix,
+        filename=config.landscape_file,
+    )
+    if config.landscape_file:
+        rasters_kwargs = {"multiband_path": os.path.join(config.landscape_dir, config.landscape_file)}
+    else:
+        rasters_kwargs = {"rasters": LandscapeRasters.from_directory(config.landscape_dir)}
+
+    with LandscapeReader(**rasters_kwargs) as reader:
+        if not reader.contains(lat, lon):
+            return {"latitude": lat, "longitude": lon, "inside": False,
+                    "fuel_model": None, "burnable": False}
+        bruto = reader.sample(lat, lon).fuel_model_num
+    num = normalize_fuel_model_num(bruto)
+    # 0 = fundo do raster nacional (oceano/Espanha) — fora, na prática.
+    return {
+        "latitude": lat, "longitude": lon, "inside": bruto != 0,
+        "fuel_model": num if bruto != 0 else None,
+        "fuel_model_raw": bruto,
+        "burnable": bruto != 0 and num != NON_BURNABLE_FUEL_MODEL_NUM,
+    }
+
+
+@router_tiles.get(
+    "/fuel-model/point",
+    summary="Modelo de combustível num ponto (ex. sob o marcador de ignição da simulação)",
+)
+async def get_fuel_model_point(
+    lat: float = Query(..., ge=-90, le=90),
+    lon: float = Query(..., ge=-180, le=180),
+    config: APIConfig = Depends(get_config),
+):
+    if not Path(config.landscape_dir).exists() and not config.r2_account_id:
+        raise HTTPException(status_code=501, detail="Sem landscape (DEV_MODE)")
+    try:
+        info = await _run_in_executor(_fuel_model_at, config, lat, lon)
+    except Exception as exc:
+        log.warning("Modelo de combustível em %.5f,%.5f falhou: %s", lat, lon, exc)
+        raise HTTPException(status_code=503, detail="Landscape indisponível")
+    # Sem nome: o catálogo do motor só tem códigos. O frontend tem os nomes
+    # da legenda (basemaps.js FUEL_MODELS), indexados pelo código bruto —
+    # que distingue urbano (91), regadio (93), água (98) e rocha (99).
+    return info
 
 
 async def _run_in_executor(fn, *args):

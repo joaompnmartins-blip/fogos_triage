@@ -4,7 +4,7 @@ import { fetchFires } from '../api'
 import { SeverityBadge, FireTypeBadge, ProvisionalBadge, ExtinctionBadge } from '../components/SeverityBadge'
 import { fmt, fmtTime, fmtDuration, SEVERITY_COLOR } from '../constants'
 
-function FireCard({ fire, onClick }) {
+function FireCard({ fire, onClick, onSimulate }) {
   const t = fire.triage
   const central = t?.central
   const priorityColor = t ? SEVERITY_COLOR[t.priority_class] : 'var(--icnf-blue-light)'
@@ -66,6 +66,19 @@ function FireCard({ fire, onClick }) {
           {fire.vehicles > 0 && <div><strong>{fire.vehicles}</strong> veíc.</div>}
           {fire.aerial > 0 && <div><strong>{fire.aerial}</strong> aéreos</div>}
         </div>
+        {/* Atalho para a Simulação desta ocorrência (F2). Só com triagem:
+            a Simulação precisa dela. */}
+        {t && (
+          <button
+            className="btn btn-ghost"
+            style={{ fontSize: 10, padding: '3px 10px', alignSelf: 'flex-end', marginLeft: 'auto' }}
+            title="Simular a propagação a partir desta ocorrência (local editável)"
+            onClick={e => { e.stopPropagation(); onSimulate() }}
+            onKeyDown={e => e.stopPropagation()}
+          >
+            ▶ Simular
+          </button>
+        )}
       </div>
     </div>
   )
@@ -188,6 +201,7 @@ export default function ListaView({ apiKey }) {
                 key={fire.fire_id}
                 fire={fire}
                 onClick={() => navigate(`/fogo/${fire.fire_id}`)}
+                onSimulate={() => navigate(`/fogo/${fire.fire_id}/simulacao`)}
               />
             ))}
           </div>

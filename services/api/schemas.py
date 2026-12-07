@@ -335,6 +335,12 @@ class SimulationRequest(BaseModel):
     # reais. Falha aberta: se o sidecar não responder, a simulação corre
     # com vento uniforme e diz-o em meta.wind_field_source.
     use_windninja: bool = False
+    # Ponto de ignição editado no mapa (F2). Sem eles, a coordenada atual
+    # da ocorrência (a última que a fogos.pt deu). Os dois ou nenhum.
+    # Tem de cair dentro do landscape — verificado no job, que é onde o
+    # landscape já está garantido (o job falha com a mensagem).
+    ignition_lat: Optional[float] = Field(default=None, ge=-90, le=90)
+    ignition_lon: Optional[float] = Field(default=None, ge=-180, le=180)
 
     _validate_fuel_moisture_scenario = field_validator("fuel_moisture_scenario")(
         _check_fuel_moisture_scenario
@@ -342,6 +348,12 @@ class SimulationRequest(BaseModel):
     _validate_no_fuel_moisture_conflict = model_validator(mode="after")(
         _check_no_fuel_moisture_override_conflict
     )
+
+    @model_validator(mode="after")
+    def _check_ignition_pair(self):
+        if (self.ignition_lat is None) != (self.ignition_lon is None):
+            raise ValueError("ignition_lat e ignition_lon vão juntos (os dois ou nenhum)")
+        return self
 
 
 class SimulationJob(BaseModel):
@@ -353,6 +365,13 @@ class SimulationJob(BaseModel):
     completed_at: Optional[datetime] = None
     duration_h: float
     error_message: Optional[str] = None
+    # Ponto de ignição usado e o da ocorrência nesse momento (F2).
+    # Opcionais: jobs anteriores à migração 008 não os têm.
+    ignition_lat: Optional[float] = None
+    ignition_lon: Optional[float] = None
+    occurrence_lat: Optional[float] = None
+    occurrence_lon: Optional[float] = None
+    ignition_offset_m: Optional[float] = None
 
 
 class PerimeterSnapshot(BaseModel):

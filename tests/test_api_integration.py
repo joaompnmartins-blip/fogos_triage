@@ -113,6 +113,11 @@ def make_mock_connection():
             if fire_id == "20260674022":
                 return _make_record(FAKE_OCCURRENCE_ROW)
             return None
+        if "FROM occurrences o" in query and "LEFT JOIN triage_results" in query:
+            # POST /simulate: ocorrência + triagem + meteo num só SELECT
+            if args and args[0] == "20260674022":
+                return _make_record({**FAKE_WEATHER_ROW, **FAKE_OCCURRENCE_ROW})
+            return None
         if "FROM triage_results" in query:
             return _make_record(FAKE_TRIAGE_ROW)
         if "FROM weather_snapshots" in query:
@@ -261,7 +266,38 @@ with TestClient(app) as client:
                      headers=AUTH)
     check(f"POST /simulate -> 202 (got {r.status_code})", r.status_code == 202)
     if r.status_code == 202:
-        check("job pending", r.json().get("status") == "pending")
+        job = r.json()
+        check("job pending", job.get("status") == "pending")
+        check("sem ignição editada: ignição = ocorrência",
+              job.get("ignition_lat") == FAKE_OCCURRENCE_ROW["latitude"]
+              and job.get("ignition_lon") == FAKE_OCCURRENCE_ROW["longitude"]
+              and job.get("ignition_offset_m") == 0)
+
+    print("\n=== 9. Simulacao com ignicao editada (F2) ===")
+    lat_ed = FAKE_OCCURRENCE_ROW["latitude"] + 0.01   # ~1.1 km a norte
+    r = client.post("/simulate",
+                     json={"fire_id": "20260674022", "duration_h": 3.0,
+                           "ignition_lat": lat_ed,
+                           "ignition_lon": FAKE_OCCURRENCE_ROW["longitude"]},
+                     headers=AUTH)
+    check(f"POST /simulate com ignição -> 202 (got {r.status_code})", r.status_code == 202)
+    if r.status_code == 202:
+        job = r.json()
+        check("ignição usada é a editada", job.get("ignition_lat") == lat_ed)
+        check("ocorrência guardada à parte",
+              job.get("occurrence_lat") == FAKE_OCCURRENCE_ROW["latitude"])
+        off = job.get("ignition_offset_m") or 0
+        check(f"desvio ~1112 m (got {off})", 1100 < off < 1125)
+    r = client.post("/simulate",
+                     json={"fire_id": "20260674022", "ignition_lat": lat_ed},
+                     headers=AUTH)
+    check(f"só ignition_lat -> 422 (got {r.status_code})", r.status_code == 422)
+    r = client.post("/simulate",
+                     json={"fire_id": "20260674022", "ignition_lat": 95.0, "ignition_lon": -8.0},
+                     headers=AUTH)
+    check(f"latitude impossível -> 422 (got {r.status_code})", r.status_code == 422)
+    r = client.post("/simulate", json={"fire_id": "inexistente"}, headers=AUTH)
+    check(f"ocorrência inexistente -> 404 (got {r.status_code})", r.status_code == 404)
 
 
 print(f"\n{'='*40}")
