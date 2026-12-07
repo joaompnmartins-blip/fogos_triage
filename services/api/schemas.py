@@ -309,7 +309,7 @@ class SimulationRequest(BaseModel):
     wind_direction_deg: Optional[float] = None
     # Usa a velocidade de rajada (Open-Meteo) em vez do vento sustentado
     # em todas as horas da simulação — ver fogos_triage.triage.gust_weather
-    use_gusts: bool = False
+    use_gusts: bool = True
     # Substitui as humidades de combustível calculadas por um cenário
     # BehavePlus/NWCG fixo (chave de fogos_triage.fuel_moisture_scenarios,
     # ex. "D3L2") — ver apply_fuel_moisture_scenario
@@ -401,7 +401,7 @@ class FreeSimulationRequest(BaseModel):
     duration_h: float = Field(default=3.0, ge=0.5, le=24.0)
     # Usa a velocidade de rajada (Open-Meteo) em vez do vento sustentado
     # em todas as horas da simulação — ver fogos_triage.triage.gust_weather
-    use_gusts: bool = False
+    use_gusts: bool = True
     # Substitui as humidades de combustível calculadas por um cenário
     # BehavePlus/NWCG fixo (chave de fogos_triage.fuel_moisture_scenarios,
     # ex. "D3L2") — ver apply_fuel_moisture_scenario

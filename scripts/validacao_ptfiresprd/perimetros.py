@@ -54,9 +54,12 @@ from ros_ponto import lfmc_herbaceo_borda_chuva  # noqa: E402
 
 from fogos_triage.fuel_models import load_fuel_models_csv  # noqa: E402
 from fogos_triage.lfmc_climatologia import lfmc_climatologia  # noqa: E402
-from fogos_triage.simulation import (  # noqa: E402
-    MODELO_LB_OMISSAO, MODELOS_LB, run_simulation_sync,
-)
+from fogos_triage.simulation import MODELOS_LB, run_simulation_sync  # noqa: E402
+
+# Referência dos nomes das saídas: o LB antigo (anderson_meia_chama) não leva
+# sufixo. Fixo aqui, e não a omissão do simulador (alexander_10m desde
+# 2026-12-07), para os ficheiros de validacao_out/ continuarem a corresponder.
+LB_SEM_SUFIXO = "anderson_meia_chama"
 from fogos_triage.triage import gust_weather  # noqa: E402
 from fogos_triage.weather import derive_fire_weather  # noqa: E402
 
@@ -143,7 +146,7 @@ def main() -> None:
     ap.add_argument("--copas", action="store_true",
                     help="fogo de copas no simulador (crown_fire.py); sem isto, só superfície "
                          "como na Fase 2 v1")
-    ap.add_argument("--lb", default=MODELO_LB_OMISSAO, choices=MODELOS_LB,
+    ap.add_argument("--lb", default=LB_SEM_SUFIXO, choices=MODELOS_LB,
                     help="modelo do alongamento da elipse (simulation.MODELOS_LB)")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -159,7 +162,7 @@ def main() -> None:
     sufixo = (("rajadas" if args.rajadas else "sust")
               + ("+borda_chuva" if args.lfmc == "borda_chuva" else "")
               + ("+copas" if args.copas else "")
-              + ("" if args.lb == MODELO_LB_OMISSAO else f"+{args.lb}"))
+              + ("" if args.lb == LB_SEM_SUFIXO else f"+{args.lb}"))
     if args.fogo:
         sufixo += f"_{args.fogo}"
     # Gravação por período em ficheiros .parcial: uma corrida interrompida

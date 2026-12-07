@@ -223,6 +223,17 @@ CSV. Sem esse limite a harmónica extrapola para −354% em Janeiro.
   - Na triagem, só a de superfície, como indicador. O simulador não lança
     focos secundários.
 
+## Simulador: omissões (desde 2026-12-07)
+
+- Rajadas (`use_gusts=True`), LB `alexander_10m` (`MODELO_LB_OMISSAO`) e
+  herbáceo `borda_chuva` (`lfmc_borda_chuva`: depois de 29/09 o pasto só
+  reverdece com 50 mm de chuva). É a melhor variante do PT-FireSprd com o
+  COS 2025 e a única com a forma certa.
+- A triagem continua com a climatologia simples (sem `borda_chuva`), porque
+  foi assim que foi validada contra o SGIF.
+- `scripts/validacao_ptfiresprd/perimetros.py` mantém `--lb
+  anderson_meia_chama` por omissão, para os nomes das saídas não mudarem.
+
 ## Landscape
 
 - Um só landscape, o de produção: `Landscape_COS_2025_cog.tif` (R2

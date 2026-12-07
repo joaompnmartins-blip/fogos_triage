@@ -28,7 +28,7 @@ export default function SimulacaoView({ apiKey, theme }) {
   const [opacity, setOpacity] = useState(0.75)
   const [durationH, setDurationH] = useState(3)
   const [startTime, setStartTime] = useState('')
-  const [useGusts, setUseGusts] = useState(false)
+  const [useGusts, setUseGusts] = useState(true) // omissão desde 2026-12-07 (validação PT-FireSprd)
   const [useWindninja, setUseWindninja] = useState(false)
   const [fuelMoistureScenario, setFuelMoistureScenario] = useState(null)
   const [weatherStreamText, setWeatherStreamText] = useState(null)

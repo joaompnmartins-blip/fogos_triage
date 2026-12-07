@@ -27,6 +27,7 @@ import logging
 import math
 import os
 from dataclasses import dataclass
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Optional
 
@@ -145,10 +146,14 @@ def carrega_curvas(path: str | Path | None = None) -> dict[str, CurvaLFMC]:
     return curvas
 
 
+LIMIAR_REVERDECIMENTO_MM = 50.0
+
+
 def lfmc_climatologia(
     dia_juliano: int,
     p180_mm: float,
     path: str | Path | None = None,
+    chuva_pos_janela_mm: Optional[float] = None,
 ) -> tuple[float, float]:
     """
     Devolve `(live_h_pct, live_w_pct)` — herbáceo e lenhoso, em percento
@@ -157,16 +162,59 @@ def lfmc_climatologia(
     `dia_juliano`: 1-366. `p180_mm`: precipitação acumulada nos 180 dias
     anteriores à data em causa (ver `weather.fetch_precipitation_sum`).
 
+    `chuva_pos_janela_mm` (variante "borda_chuva" da validação
+    PT-FireSprd, Fase 3): chuva acumulada desde o fim da janela do
+    herbáceo (dj_max) até ao dia. Se for dada e o dia estiver depois da
+    janela, o herbáceo fica no valor da curva em dj_max até essa chuva
+    chegar a LIMIAR_REVERDECIMENTO_MM — o reverdecimento de Outono
+    precisa das primeiras chuvas; sem isto, a 30 de Setembro o pasto
+    seco passava de repente a verde (fora_janela_pct). None mantém o
+    comportamento original (a triagem usa-o assim; validada contra o
+    SGIF sem a variante).
+
     O lenhoso corresponde à folhagem viva do **leito de superfície**
     (mato/sub-coberto), que é o que `LiveW_FL` representa nos modelos
     Rothermel. A folhagem de copa (pinhal, eucalipto) é outro estrato e
     não entra aqui, apesar de haver medições dela no ficheiro de campo.
     """
     curvas = carrega_curvas(path)
-    return (
-        curvas["herbaceo"].avalia(dia_juliano, p180_mm),
-        curvas["lenhoso"].avalia(dia_juliano, p180_mm),
+    herb = curvas["herbaceo"]
+    if (
+        chuva_pos_janela_mm is not None
+        and dia_juliano > herb.dj_max
+        and chuva_pos_janela_mm < LIMIAR_REVERDECIMENTO_MM
+    ):
+        herbaceo = herb.avalia(herb.dj_max, p180_mm)
+    else:
+        herbaceo = herb.avalia(dia_juliano, p180_mm)
+    return (herbaceo, curvas["lenhoso"].avalia(dia_juliano, p180_mm))
+
+
+def chuva_pos_janela(serie: list[tuple[date, float]], dia: date,
+                     path: str | Path | None = None) -> Optional[float]:
+    """Chuva (mm) entre o fim da janela do herbáceo (exclusive) e `dia`
+    (inclusive), a partir da série de `weather.fetch_precipitation_daily`.
+    None se `dia` não estiver depois da janela — a variante não se aplica.
+    """
+    herb = carrega_curvas(path)["herbaceo"]
+    if dia.timetuple().tm_yday <= herb.dj_max:
+        return None
+    fim_janela = date(dia.year, 1, 1) + timedelta(days=herb.dj_max - 1)
+    return float(sum(v for d, v in serie if fim_janela < d <= dia))
+
+
+def lfmc_borda_chuva(
+    dia: date, serie: list[tuple[date, float]], path: str | Path | None = None,
+) -> tuple[float, float, float]:
+    """`(live_h_pct, live_w_pct, p180_mm)` para `dia`, com a variante
+    borda_chuva, a partir da série diária dos 180 dias anteriores. É o que
+    o simulador usa por omissão."""
+    p180 = float(sum(v for _, v in serie))
+    h, w = lfmc_climatologia(
+        dia.timetuple().tm_yday, p180, path,
+        chuva_pos_janela_mm=chuva_pos_janela(serie, dia, path),
     )
+    return h, w, p180
 
 
 def descreve() -> str:

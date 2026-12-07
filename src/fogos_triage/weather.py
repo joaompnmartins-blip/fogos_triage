@@ -21,7 +21,7 @@ import asyncio
 import logging
 import math
 import os
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Optional
 
 try:
@@ -250,8 +250,31 @@ async def fetch_precipitation_sum(
     backoff. Devolve None se não conseguir — quem chama decide o
     fallback (não se inventa precipitação).
     """
+    serie = await fetch_precipitation_daily(
+        latitude, longitude, ate, dias=dias, client=client, tentativas=tentativas,
+    )
+    if serie is None:
+        return None
+    return float(sum(v for _, v in serie))
+
+
+async def fetch_precipitation_daily(
+    latitude: float,
+    longitude: float,
+    ate: Optional[datetime] = None,
+    dias: int = 180,
+    client: Optional["httpx.AsyncClient"] = None,
+    tentativas: int = 4,
+) -> Optional[list[tuple[date, float]]]:
+    """
+    Precipitação diária (mm) nos `dias` anteriores a `ate`, como lista de
+    `(data, mm)` sem os dias em falta. A soma é o P180 de
+    `fetch_precipitation_sum`; a série serve também para a chuva desde o
+    fim da janela do herbáceo (`lfmc_climatologia.chuva_pos_janela`).
+    Devolve None se não conseguir.
+    """
     if not HAS_HTTPX:
-        raise ImportError("httpx é necessário para fetch_precipitation_sum")
+        raise ImportError("httpx é necessário para fetch_precipitation_daily")
 
     # O arquivo serve até hoje inclusive e devolve 400 para datas
     # futuras (confirmado: end_date=amanhã dá "out of allowed range").
@@ -277,11 +300,16 @@ async def fetch_precipitation_sum(
             try:
                 resp = await client.get(OPEN_METEO_ARCHIVE_URL, params=params)
                 resp.raise_for_status()
-                valores = [v for v in resp.json()["daily"]["precipitation_sum"] if v is not None]
-                if not valores:
+                d = resp.json()["daily"]
+                serie = [
+                    (date.fromisoformat(t), float(v))
+                    for t, v in zip(d["time"], d["precipitation_sum"])
+                    if v is not None
+                ]
+                if not serie:
                     log.warning("Open-Meteo arquivo sem precipitação para %.4f,%.4f", latitude, longitude)
                     return None
-                return float(sum(valores))
+                return serie
             except Exception as exc:
                 if tentativa == tentativas:
                     log.warning(

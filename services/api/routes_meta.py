@@ -321,9 +321,9 @@ async def _run_and_update(
         from fogos_triage.schemas import WeatherConditions
         from fogos_triage.simulation import run_simulation_async
         from fogos_triage.triage import gust_weather
-        from fogos_triage.lfmc_climatologia import lfmc_climatologia
+        from fogos_triage.lfmc_climatologia import lfmc_borda_chuva
         from fogos_triage.weather import (
-            derive_fire_weather, fetch_precipitation_sum, fetch_weather_for_start_time,
+            derive_fire_weather, fetch_precipitation_daily, fetch_weather_for_start_time,
         )
         from fogos_triage.weather_stream import parse_weather_stream
 
@@ -397,11 +397,14 @@ async def _run_and_update(
         #
         # Se falhar, o valor da triagem é o fallback; se nem esse existir,
         # o motor usa os seus defaults.
+        # Variante borda_chuva (lfmc_borda_chuva): depois de 29/09 o
+        # herbáceo só reverdece com 50 mm de chuva — a melhor variante da
+        # validação PT-FireSprd.
         data_lfmc = start_time if (start_time and not weather_stream_text) else datetime.now()
         fmc_source = "triagem"
-        p180_mm = await fetch_precipitation_sum(lat, lon, data_lfmc)
-        if p180_mm is not None:
-            fm_live_h, fm_live_w = lfmc_climatologia(data_lfmc.timetuple().tm_yday, p180_mm)
+        serie_chuva = await fetch_precipitation_daily(lat, lon, data_lfmc)
+        if serie_chuva is not None:
+            fm_live_h, fm_live_w, p180_mm = lfmc_borda_chuva(data_lfmc.date(), serie_chuva)
             fmc_source = "climatologia"
             log.info(
                 "Simulação %s: LFMC climatologia para %s — herbáceo=%.0f%% "

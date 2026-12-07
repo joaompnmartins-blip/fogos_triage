@@ -165,10 +165,10 @@ async def _run_free_simulation(
         from fogos_triage.landscape import LandscapeRasters, LandscapeReader, ensure_landscape
         from fogos_triage.simulation import run_simulation_async
         from fogos_triage.triage import gust_weather
-        from fogos_triage.lfmc_climatologia import lfmc_climatologia
+        from fogos_triage.lfmc_climatologia import lfmc_borda_chuva
         from fogos_triage.weather import (
             derive_fire_weather,
-            fetch_precipitation_sum,
+            fetch_precipitation_daily,
             fetch_weather_for_start_time,
         )
         from fogos_triage.weather_stream import parse_weather_stream
@@ -262,11 +262,15 @@ async def _run_free_simulation(
         #
         # Se falhar, `derive_fire_weather` usa os seus defaults fixos
         # (60%/80%), como já acontecia quando o GEE falhava.
+        #
+        # Variante borda_chuva (lfmc_borda_chuva): depois de 29/09 o
+        # herbáceo só reverdece com 50 mm de chuva — a melhor variante da
+        # validação PT-FireSprd.
         fmc_date = start_time or datetime.now(timezone.utc)
         live_h_pct, live_w_pct = None, None
-        p180_mm = await fetch_precipitation_sum(lat, lon, fmc_date)
-        if p180_mm is not None:
-            live_h_pct, live_w_pct = lfmc_climatologia(fmc_date.timetuple().tm_yday, p180_mm)
+        serie_chuva = await fetch_precipitation_daily(lat, lon, fmc_date)
+        if serie_chuva is not None:
+            live_h_pct, live_w_pct, p180_mm = lfmc_borda_chuva(fmc_date.date(), serie_chuva)
             log.info(
                 "Simulação livre %s: LFMC climatologia para %s — herbáceo=%.0f%% "
                 "lenhoso=%.0f%% (P180=%.0fmm)",

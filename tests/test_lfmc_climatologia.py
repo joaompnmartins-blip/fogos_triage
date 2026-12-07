@@ -16,7 +16,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ / "src"))
 
 from fogos_triage.lfmc_climatologia import (  # noqa: E402
-    carrega_curvas, descreve, lfmc_climatologia,
+    carrega_curvas, chuva_pos_janela, descreve, lfmc_borda_chuva, lfmc_climatologia,
 )
 
 passou = falhou = 0
@@ -113,6 +113,28 @@ def main():
     check("herbáceo: grupo é só Herbáceas", linhas["herbaceo"]["grupos"] == "Herbáceas")
     check("lenhoso: só matos, sem pinhais nem giestais",
           linhas["lenhoso"]["grupos"] == "Matos atlânticos|Matos mediterrânicos")
+
+    print("\nVariante borda_chuva (omissão do simulador):")
+    herb = curvas["herbaceo"]
+    out = dt.date(2021, 10, 15)
+    seca = [(out - dt.timedelta(days=i), 0.0) for i in range(180)]
+    seca[-1] = (seca[-1][0], 400.0)  # chuva de Abril: entra no P180, não depois da janela
+    h_seca, w_seca, p_seca = lfmc_borda_chuva(out, seca)
+    check("P180 é a soma da série", abs(p_seca - 400.0) < 1e-9)
+    check("Outubro sem chuva: herbáceo fica no valor de 29/09",
+          abs(h_seca - herb.avalia(herb.dj_max, 400.0)) < 1e-9,
+          f"{h_seca:.0f}%")
+    check("... e não no valor verde fora da janela", h_seca < herb.fora_janela_pct)
+    chuvosa = seca[:5] + [(out - dt.timedelta(days=5), 60.0)] + seca[6:]
+    h_chuva, w_chuva, _ = lfmc_borda_chuva(out, chuvosa)
+    check("Outubro com 60 mm desde 29/09: reverdece (fora_janela_pct)",
+          abs(h_chuva - herb.fora_janela_pct) < 1e-9)
+    check("lenhoso não muda com a variante", abs(w_seca - lfmc_climatologia(dj(10), 400.0)[1]) < 1e-9)
+    agosto = dt.date(2021, 8, 15)
+    check("dentro da janela a variante não se aplica",
+          chuva_pos_janela(seca, agosto) is None
+          and lfmc_borda_chuva(agosto, seca)[0] == lfmc_climatologia(agosto.timetuple().tm_yday,
+                                                                      400.0)[0])
 
     print(f"\n{'='*44}\nRESULTADO: {passou} passados, {falhou} falhados\n{'='*44}")
     return 1 if falhou else 0

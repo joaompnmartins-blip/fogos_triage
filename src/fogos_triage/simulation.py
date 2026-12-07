@@ -126,7 +126,10 @@ class SimulationResult:
 # Nos dois últimos, o vento aberto é o equivalente ao vento efetivo (inclui
 # a encosta): vento efetivo de meia-chama / WAF do píxel.
 MODELOS_LB = ("anderson_meia_chama", "alexander_10m", "anderson_20ft")
-MODELO_LB_OMISSAO = "anderson_meia_chama"
+# Omissão alexander_10m desde 2026-12-07: na validação PT-FireSprd (COS
+# 2025) é o único que dá a forma observada (C/L 2.29 vs 2.39; o
+# anderson_meia_chama dava ~1.5).
+MODELO_LB_OMISSAO = "alexander_10m"
 LB_MAX = 8.0
 
 
@@ -1593,6 +1596,8 @@ def run_simulation_sync(
             "wind_dir_deg":          wx0.wind_direction_deg,
             "duration_h":            duration_h,
             "wx_snapshots":          len(weather_hourly),
+            "modelo_lb":             modelo_lb,
+            "fogo_copas":            fogo_copas,
         },
     }
 
