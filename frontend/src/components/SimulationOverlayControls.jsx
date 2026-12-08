@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { BASEMAP_LABEL, FUEL_MODEL_MIN_ZOOM } from '../basemaps'
 import {
   COLOR_LABELS, COLOR_STOPS, ARRIVAL_LABELS, ESQUEMA_LABELS,
@@ -81,6 +81,47 @@ export function SimulationOverlayControls({
   const arrival = hasArrivalGrid(result)
   const layerLabels = arrival ? { ...COLOR_LABELS, ...ARRIVAL_LABELS } : COLOR_LABELS
   const durationH = result?.meta?.duration_h || 0
+
+  // Animação ("vídeo" da propagação): avança o seletor em ciclo. Acumulado:
+  // ~48 fotogramas por volta, 250 ms cada; por período: 1 período/s. No fim
+  // fica ~1 s parado antes de recomeçar. Mexer no seletor pára.
+  const [playing, setPlaying] = useState(false)
+  const horaRef = useRef(hora)
+  horaRef.current = hora
+  useEffect(() => { setPlaying(false) }, [result])
+  useEffect(() => {
+    if (!playing || !arrival || !durationH) return
+    let espera = 0
+    const passo = durationH / 48
+    const id = setInterval(() => {
+      const h = horaRef.current
+      if (periodo) {
+        const per = result.periodos
+        const i = per.indexOf(periodoAtual(result, h))
+        const k = i >= per.length - 1 ? 0 : i + 1          // depois do último, volta ao 1.º
+        setHora(k >= per.length - 1 ? null : per[k].t1_h)
+      } else if (h == null) {
+        if (espera++ < 4) return
+        espera = 0
+        setHora(0)
+      } else {
+        const v = h + passo
+        setHora(v >= durationH - 1e-9 ? null : Math.round(v * 1000) / 1000)
+      }
+    }, periodo ? 1000 : 250)
+    return () => clearInterval(id)
+  }, [playing, periodo, durationH, result, arrival]) // eslint-disable-line
+  const playBtn = (
+    <button className={`btn btn-ghost${playing ? ' active' : ''}`}
+      style={{ fontSize: 9, padding: '1px 6px', marginLeft: 4 }}
+      title={playing ? 'Parar a animação' : 'Animar a propagação (em ciclo)'}
+      onClick={() => {
+        if (!playing && !periodo && hora == null) setHora(0)
+        setPlaying(p => !p)
+      }}>
+      {playing ? '❚❚' : '▶'}
+    </button>
+  )
   const legendTitle = layer === 'classe'
     ? `CAPACIDADE DE EXTINÇÃO · ${ESQUEMA_LABELS[esquema].toUpperCase()}`
     : layer === 'chegada' ? 'HORA DE CHEGADA' : (COLOR_LABELS[layer] || '').toUpperCase()
@@ -215,10 +256,11 @@ export function SimulationOverlayControls({
                         fontSize: 9, color: 'var(--muted)', fontFamily: 'var(--font-mono)',
                       }}>
                         <span>PERÍODO {fmtHora(p.t0_h)}–{fmtHora(p.t1_h)} h</span>
-                        <span>{i + 1}/{per.length}</span>
+                        <span>{i + 1}/{per.length}{playBtn}</span>
                       </div>
                       <input type="range" min={0} max={per.length - 1} step={1} value={i}
                         onChange={e => {
+                          setPlaying(false)
                           const k = parseInt(e.target.value, 10)
                           setHora(k >= per.length - 1 ? null : per[k].t1_h)
                         }}
@@ -232,16 +274,20 @@ export function SimulationOverlayControls({
                       fontSize: 9, color: 'var(--muted)', fontFamily: 'var(--font-mono)',
                     }}>
                       <span>ARDIDO ATÉ {hora == null ? 'AO FIM' : `t=${fmtHora(hora)}h`}</span>
-                      {hora != null && (
-                        <button className="btn btn-ghost" style={{ fontSize: 8, padding: '1px 5px' }}
-                          onClick={() => setHora(null)}>
-                          fim
-                        </button>
-                      )}
+                      <span>
+                        {hora != null && !playing && (
+                          <button className="btn btn-ghost" style={{ fontSize: 8, padding: '1px 5px' }}
+                            onClick={() => setHora(null)}>
+                            fim
+                          </button>
+                        )}
+                        {playBtn}
+                      </span>
                     </div>
                     <input type="range" min={0} max={durationH} step={durationH > 6 ? 0.5 : 0.25}
                       value={hora == null ? durationH : hora}
                       onChange={e => {
+                        setPlaying(false)
                         const v = parseFloat(e.target.value)
                         setHora(v >= durationH ? null : v)
                       }}
