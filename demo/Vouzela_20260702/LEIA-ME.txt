@@ -1,0 +1,25 @@
+Demonstração: Chamusqueiros (Cambra, Vouzela, Viseu)
+Código 20260920981. Alerta 02/07/2026 03:04. Área final 12745 ha. Extinção 07/07/2026 20:53.
+Ignição 40.67867, -8.13785.
+
+Simulador Livre:
+1. "Importar" → ignicao.geojson (ponto de ignição).
+2. Weather Stream (.WXS) → meteo_rajadas.wxs. A hora 0 é 02/07 03:00
+   (hora local); o ficheiro cobre 72 h. O vento já é a rajada: a opção
+   "Usar rajadas" não se aplica com .WXS. meteo_sustentado.wxs tem o vento médio.
+3. Humidades iniciais (.FMS): opcional. Sem .FMS, as mortas seguem a meteorologia
+   hora a hora (Simard) e as vivas vêm da climatologia para a data do .WXS.
+   Com humidades.fms ficam fixas em toda a simulação (sem a subida noturna):
+   7/8/9 % mortas, 119/143 % vivas.
+4. Duração: 6 h para uma demonstração rápida; até 24 h a 10 m (alguns minutos);
+   acima de 24 h corre a 30 m.
+
+Meteorologia: reanálise ERA5 (arquivo Open-Meteo) no ponto de ignição.
+
+Sensibilidade à humidade viva (testado a 08/12/2026, meteo_rajadas.wxs, 24 h, a 10 m):
+- sem .FMS (vivas da climatologia: 119 % herbáceo, 143 % lenhoso, depois de
+  1191 mm de chuva em 180 dias): ~190 ha em 24 h; ROS máx. 25 m/min; ~2,5 min;
+- humidades_seco.fms (vivas 30/90 %, mortas 7/8/9 % fixas): ~2360 ha em 24 h;
+  ROS máx. 52 m/min, FLI até 31 000 kW/m, cabeça na classe 5 de Alexander
+  entre as 12 e as 18 h; ~7 min. Correr antes da apresentação, não ao vivo.
+Área final real: 12 745 ha em 5,7 dias (sem perímetro às 24 h para comparar).

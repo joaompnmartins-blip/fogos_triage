@@ -1,0 +1,23 @@
+! FuelMod 1Hour 10Hour 100Hour LiveH LiveW 1000Hour
+! Vouzela_20260702: mortas de Simard às 02/07 03:00 (19 °C, 33%); vivas borda_chuva (P180 = 1191 mm)
+! Variante seca: vivas 30 % (herbáceo) e 90 % (lenhoso), fixadas à mão para mostrar a sensibilidade; mortas iguais às de humidades.fms
+0 7 8 9 30 90 11
+211 7 8 9 30 90 11
+212 7 8 9 30 90 11
+213 7 8 9 30 90 11
+214 7 8 9 30 90 11
+221 7 8 9 30 90 11
+222 7 8 9 30 90 11
+223 7 8 9 30 90 11
+224 7 8 9 30 90 11
+225 7 8 9 30 90 11
+226 7 8 9 30 90 11
+227 7 8 9 30 90 11
+231 7 8 9 30 90 11
+232 7 8 9 30 90 11
+233 7 8 9 30 90 11
+234 7 8 9 30 90 11
+235 7 8 9 30 90 11
+236 7 8 9 30 90 11
+237 7 8 9 30 90 11
+255 7 8 9 30 90 11

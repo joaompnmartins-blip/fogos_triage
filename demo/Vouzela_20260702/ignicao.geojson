@@ -1,0 +1,20 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "nome": "Vouzela_20260702",
+    "alerta": "2026-07-02T03:04:00",
+    "area_final_ha": 12744.9
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -8.137852,
+     40.678669
+    ]
+   }
+  }
+ ]
+}
