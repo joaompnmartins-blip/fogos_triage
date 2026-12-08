@@ -6,7 +6,7 @@ import { fetchFireDetail, postSimulate, getSimulationJob, fetchFuelModelAt } fro
 import { fmt, fmtDateTime, FUEL_MOISTURE_SCENARIO_LABEL } from '../constants'
 import {
   msToKmh,
-  initSimulationLayers, updateSimulationLayerStyle, hasArrivalGrid,
+  initSimulationLayers, updateSimulationLayerStyle, hasArrivalGrid, fitToResult,
   downloadGeoJSON, perimetersToFeatureCollection,
 } from '../components/SimulationMapLayers'
 import { ResultsTable, PeriodsTable, DurationSelect, FuelMoistureScenarioSelect, FileTextInput } from '../components/SimulationPanels'
@@ -201,6 +201,9 @@ export default function SimulacaoView({ apiKey, theme }) {
     const onReady = () => initSimulationLayers(map, result, { layer, opacity, visiblePerimeters, showArrows, esquema, hora })
     if (map.isStyleLoaded()) onReady()
     else map.once('styledata', onReady)
+    // Só aqui (resultado novo), não no 'style.load': trocar de basemap não
+    // deve mexer no enquadramento que o utilizador escolheu.
+    fitToResult(map, result)
   }, [result]) // eslint-disable-line
 
   // Mudanças de camada/transparência/visibilidade sobre o MESMO result —

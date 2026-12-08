@@ -309,6 +309,9 @@ export function initSimulationLayers(map, result, { layer, opacity, visiblePerim
   // — a visibilidade é controlada depois via setLayoutProperty
   // (updateSimulationLayerStyle), sem precisar de recriar a source.
   const maxTH = Math.max(...result.perimeters.map(p => p.t_h))
+  // Com grelha, os perímetros ficam só com a linha: os preenchimentos
+  // empilhados (um por hora) tingiam as cores das classes por baixo.
+  const hasGrid = !!result.pixel_grid?.features?.length
   result.perimeters.forEach(({ t_h, geojson }, i) => {
     const style = perimStyle(i, result.perimeters.length)
     const id = `perim-${t_h}h`
@@ -319,7 +322,7 @@ export function initSimulationLayers(map, result, { layer, opacity, visiblePerim
       type: 'fill',
       source: id,
       layout: { visibility },
-      paint: { 'fill-color': style.color, 'fill-opacity': style.fillOpacity },
+      paint: { 'fill-color': style.color, 'fill-opacity': hasGrid ? 0 : style.fillOpacity },
     })
     map.addLayer({
       id: `${id}-line`,
@@ -358,4 +361,22 @@ export function updateSimulationLayerStyle(map, result, { layer, opacity, visibl
     if (map.getLayer(fillId)) map.setLayoutProperty(fillId, 'visibility', visibility)
     if (map.getLayer(lineId)) map.setLayoutProperty(lineId, 'visibility', visibility)
   }
+}
+
+// Enquadra o mapa no perímetro final de um resultado novo. A margem da
+// direita deixa livre a coluna de controlos (SimulationOverlayControls,
+// 212 px + margens); maxZoom evita aproximar demais um fogo de 1-2 ha.
+export function fitToResult(map, result) {
+  const last = result?.perimeters?.[result.perimeters.length - 1]
+  const ring = last?.geojson?.coordinates?.[0]
+  if (!ring?.length) return
+  let [w, s, e, n] = [Infinity, Infinity, -Infinity, -Infinity]
+  for (const [lon, lat] of ring) {
+    w = Math.min(w, lon); e = Math.max(e, lon)
+    s = Math.min(s, lat); n = Math.max(n, lat)
+  }
+  map.fitBounds([[w, s], [e, n]], {
+    padding: { top: 40, bottom: 40, left: 40, right: 260 },
+    maxZoom: 15, duration: 800,
+  })
 }
