@@ -61,8 +61,9 @@ Ponto de partida:
 - **S2 — Paragem em "Em Resolução"** (feito).
   - Limite de duração subido para 72 h, com 30 m acima de 24 h (FEITO
     2026-12-08; ver CLAUDE.md, "Simulador: omissões").
-- **S3 — Direção incerta com vento < 3 m/s:** pequeno conjunto (±30–45°)
-  ou um aviso no resultado.
+- **S3 — Direção incerta com vento < 3 m/s:** só aviso no resultado
+  (FEITO 2026-12-08; `meta.vento_fraco`). O conjunto de 8 direções foi
+  testado e rejeitado (ver VALIDACAO_PTFIRESPRD_PLAN.md, "S3").
 - **S4 — Combate C1 v2** (fora da versão `portugal`; decisão 2026-12-05):
   - a linha falha se a chama ao lado passar 3.4 m (ou houver projeções);
   - não se fecha a cabeça enquanto estiver acima do limiar;

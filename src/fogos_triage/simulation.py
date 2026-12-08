@@ -94,6 +94,29 @@ DURACAO_MAX_H = 72.0
 DURACAO_LONGA_H = 24.0
 RESOLUCAO_LONGA_M = 30.0
 
+# S3: com vento sustentado < 3 m/s a direção do vento prevista quase não
+# informa. No PT-FireSprd (ERA5, 568 casos) a propagação observada ficou a
+# 73° (mediana) do vento e só 32% dentro de ±45° (25% ao acaso); com
+# ≥ 4 m/s, 29° e ~60%. O resultado leva um aviso (`meta.vento_fraco`)
+# quando a média do vento sustentado nas horas simuladas fica abaixo disto.
+VENTO_FRACO_MS = 3.0
+
+
+def vento_fraco(weather_hourly: list[WeatherConditions], duration_h: float) -> Optional[dict]:
+    """Aviso de direção incerta: média do vento sustentado (não a rajada)
+    nas horas simuladas < VENTO_FRACO_MS. None se não houver aviso."""
+    n = max(1, min(len(weather_hourly), int(math.ceil(duration_h))))
+    v = [w.wind_speed_10m_ms or 0.0 for w in weather_hourly[:n]]
+    media = sum(v) / len(v)
+    if media >= VENTO_FRACO_MS:
+        return None
+    return {
+        "limiar_ms": VENTO_FRACO_MS,
+        "media_ms": round(media, 2),
+        "horas_fracas": [i for i, x in enumerate(v) if x < VENTO_FRACO_MS],
+        "horas_total": n,
+    }
+
 
 # ---------------------------------------------------------------------------
 # Estruturas de output
@@ -1498,6 +1521,8 @@ def run_simulation_sync(
             "wx_snapshots":          len(weather_hourly),
             "modelo_lb":             modelo_lb,
             "fogo_copas":            fogo_copas,
+            # Direção do vento pouco fiável (S3); None = vento suficiente.
+            "vento_fraco":           vento_fraco(weather_hourly, duration_h),
         },
     }
 

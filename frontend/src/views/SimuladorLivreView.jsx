@@ -11,7 +11,7 @@ import {
   initSimulationLayers, updateSimulationLayerStyle, hasArrivalGrid, fitToResult,
   downloadGeoJSON, perimetersToFeatureCollection,
 } from '../components/SimulationMapLayers'
-import { ResultsTable, PeriodsTable, DurationSelect, FuelMoistureScenarioSelect, FileTextInput } from '../components/SimulationPanels'
+import { ResultsTable, PeriodsTable, WeakWindWarning, DurationSelect, FuelMoistureScenarioSelect, FileTextInput } from '../components/SimulationPanels'
 import { SimulationOverlayControls } from '../components/SimulationOverlayControls'
 import { useResizableBottomPanel, ResizeHandle } from '../components/useResizableBottomPanel'
 import {
@@ -720,6 +720,8 @@ export default function SimuladorLivreView({ apiKey, theme }) {
             ✗ {error}
           </div>
         )}
+
+        {result && <WeakWindWarning meta={result.meta} />}
 
         {result && <ResultsTable perimeters={result.perimeters} weatherHourly={result.weather_hourly} />}
 

@@ -252,6 +252,23 @@ export function ResultsTable({ perimeters, weatherHourly = [] }) {
   )
 }
 
+// Aviso de direção incerta (S3, meta.vento_fraco de simulation.py): com
+// vento sustentado médio < 3 m/s a direção prevista quase não informa —
+// na validação com incêndios reais o fogo seguiu a mais de 45° do vento em
+// 2 de cada 3 casos.
+export function WeakWindWarning({ meta }) {
+  const vf = meta?.vento_fraco
+  if (!vf) return null
+  return (
+    <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--warn)', lineHeight: 1.45 }}>
+      Vento fraco (média {fmt(msToKmh(vf.media_ms), 0)} km/h; abaixo de {fmt(msToKmh(vf.limiar_ms), 0)} km/h
+      em {vf.horas_fracas.length} de {vf.horas_total} h): a direção do vento prevista é pouco fiável.
+      Com incêndios reais, nestas condições o fogo seguiu a mais de 45° do vento em 2 de cada 3 casos —
+      trate a direção e a forma da cabeça como indicativas.
+    </div>
+  )
+}
+
 // Tabela por período da grelha à hora de chegada (result.periodos, ver
 // grelha_chegada.resumo_periodos). Um período = intervalo entre dois
 // perímetros. A classe da cabeça é a pior da cabeça; a dos flancos é a

@@ -316,6 +316,26 @@ Script `scripts/validacao_ptfiresprd/direcao_vento.py` → `validacao_out/direca
 - **Em vento fraco, o simulador deve tratar a direção como incerta**: p.ex. perímetro mais próximo de um crescimento uniforme, ou um conjunto de direções. Hoje desenha uma cabeça para um lado que falha em mais de metade dos casos.
 - **Mais rendimento a curto prazo**: velocidade do vento / alongamento (Fase 2 achado 3) e fogo de copas + LFMC borda_chuva no simulador.
 
+## Resultados — S3: conjunto de direções com vento fraco (2026-12-08)
+
+`direcoes_incertas.py`, COS 2025, com rajadas, borda_chuva e LB alexander_10m. Testado em 51 períodos com vento sustentado médio < 3 m/s. Nas horas < 3 m/s a direção do vento roda 0, 45, …, 315° (8 membros). Métricas no fim do período, contra a área nova observada. Saída em `validacao_out/cos2025/direcoes_incertas.{csv,log}`.
+
+Medianas do índice de Sørensen (S):
+
+| Variante | S | Área observada apanhada |
+|---|---|---|
+| Simulação única (hoje) | 0.25 | 0.21 |
+| Ardido em ≥ 50% dos membros | 0.19 | – |
+| União dos 8 membros | 0.22 | 0.42 |
+| Melhor membro (referência: pressupõe saber a direção certa) | 0.29 | – |
+| Anel nulo com a área observada | 0.37 | – |
+
+- O mapa de ≥ 50% só ganha à simulação única em 53% dos períodos, o mesmo que ao acaso.
+- Mesmo escolhendo a melhor direção, S só sobe para 0.29. O que falta é sobretudo área: a simulação única tem, em mediana, 0.53 da área observada.
+- O anel nulo ganha à simulação única em 78% dos períodos.
+
+**Decisão:** sem conjunto de direções. O simulador mostra só um aviso quando o vento sustentado médio nas horas simuladas é < 3 m/s (`simulation.vento_fraco`, `meta.vento_fraco`).
+
 ## Resultados — Fase 2 com fogo de copas no simulador (2026-11-22)
 
 `perimetros.py --copas` (e `--rajadas --copas`): `crown_fire.py` aplicado píxel a píxel no simulador (Van Wagner + Cruz 2005, ROS final = max(superfície, copas)), com a elipse de superfície. LFMC climatologia, como na v1. Mesmos 164 períodos. Saídas `validacao_out/perimetros_{sust,rajadas}+copas.{csv,gpkg}`. Tempo: ~3 h (sust) / ~6.5 h (rajadas).

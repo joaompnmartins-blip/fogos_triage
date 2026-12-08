@@ -134,6 +134,7 @@ pode estar a 15-20 km). A função `fogos_weather_to_conditions` em
 - `test_grelha_chegada.py` — grelha à hora de chegada (geometria sintética)
 - `test_triage_freeze.py`, `test_extincao.py`, `test_paragem_noite.py`,
   `test_copas_projecoes.py` — sem Postgres
+- `test_vento_fraco.py` — aviso de vento fraco do simulador (sem Postgres)
 - `test_open_meteo.py` — fluxo de meteo (precisa de Postgres)
 - `test_fogos_client.py` — cliente fogos.pt (precisa de internet)
 
@@ -240,6 +241,13 @@ CSV. Sem esse limite a harmónica extrapola para −354% em Janeiro.
   resolução fixada, o simulador corre a 30 m (`RESOLUCAO_LONGA_M`): a
   10 m, 28.5 h levavam ~5 min; a 30 m, 72 h num fogo de 6 500 ha levam
   ~6 min. Até 24 h fica a nativa (10 m). Perímetros até às 72 h.
+- **Vento fraco (S3):** se o vento sustentado médio nas horas simuladas
+  for < 3 m/s (`VENTO_FRACO_MS`), o `meta.vento_fraco` leva a média e as
+  horas fracas, e a interface mostra um aviso de que a direção é pouco
+  fiável. Com < 3 m/s, o ERA5 fica a 73° (mediana) da direção observada.
+  Um conjunto de 8 direções foi testado e rejeitado
+  (`scripts/validacao_ptfiresprd/direcoes_incertas.py`): não melhora,
+  porque o que falha é a área e não a direção.
 
 ## Simulação a partir da ocorrência: ignição editável (F2)
 
