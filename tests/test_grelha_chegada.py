@@ -116,6 +116,15 @@ def main() -> int:
           p["extincao"]["andrews_rothermel"]["cabeca"] == 4)
     check("aviso de copas contado", p["copas_ha"] > 0)
 
+    print("Frente lenta (vento fraco)")
+    from fogos_triage.grelha_chegada import _resumo_frente
+    n = 40
+    lenta = Frente.de_listas(np.arange(n), np.zeros(n), np.linspace(0.1, 1.0, n),
+                             np.linspace(50, 600, n), np.full(n, 20.0), np.zeros(n, bool))
+    r = _resumo_frente(lenta)["alexander"]
+    check("todos os pontos < 0.2 da ROS potencial: ainda há cabeça e flancos",
+          r["cabeca"] == 2 and r["flancos"] == 1, str(r))
+
     print("Perímetro inicial dado")
     g2, _ = simula(ignicao_poligono=True)
     ini = g2.inicial & ~np.isnan(g2.t)

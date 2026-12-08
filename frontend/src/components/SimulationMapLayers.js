@@ -226,7 +226,11 @@ export function spreadArrowsToFeatureCollection(
   return { type: 'FeatureCollection', features }
 }
 
-function _perimVisibility(visiblePerimeters, t_h) {
+// Com o seletor "ardido até t" (hora != null), os perímetros posteriores
+// também se escondem: senão continuavam a pintar a área que a grelha já
+// escondeu.
+function _perimVisibility(visiblePerimeters, t_h, hora) {
+  if (hora != null && t_h > hora + 1e-9) return 'none'
   return (visiblePerimeters && !visiblePerimeters.has(t_h)) ? 'none' : 'visible'
 }
 
@@ -308,7 +312,7 @@ export function initSimulationLayers(map, result, { layer, opacity, visiblePerim
   result.perimeters.forEach(({ t_h, geojson }, i) => {
     const style = perimStyle(i, result.perimeters.length)
     const id = `perim-${t_h}h`
-    const visibility = _perimVisibility(visiblePerimeters, t_h)
+    const visibility = _perimVisibility(visiblePerimeters, t_h, hora)
     map.addSource(id, { type: 'geojson', data: geojson })
     map.addLayer({
       id: `${id}-fill`,
@@ -348,7 +352,7 @@ export function updateSimulationLayerStyle(map, result, { layer, opacity, visibl
     if (arrowFilter) map.setFilter('sim-arrows-line', arrowFilter)
   }
   for (const { t_h } of result.perimeters) {
-    const visibility = _perimVisibility(visiblePerimeters, t_h)
+    const visibility = _perimVisibility(visiblePerimeters, t_h, hora)
     const fillId = `perim-${t_h}h-fill`
     const lineId = `perim-${t_h}h-line`
     if (map.getLayer(fillId)) map.setLayoutProperty(fillId, 'visibility', visibility)

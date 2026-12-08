@@ -270,8 +270,8 @@ CSV. Sem esse limite a harmónica extrapola para −354% em Janeiro.
   classe, classe da cabeça e dos flancos, copas) e `extincao` (limiares e
   textos de `extincao.py`). Mais de 20 000 células → blocos k×k no GeoJSON
   (as estatísticas usam sempre a grelha fina).
-- Cabeça = pontos da frente com R_local/R_cabeça ≥ 0.6 (classe = a pior);
-  flancos = 0.2–0.6 (classe = a dominante).
+- Cabeça = pontos da frente com R_local ≥ 0.6 × R do ponto mais rápido da
+  frente (classe = a pior); flancos = 0.2–0.6 (classe = a dominante).
 - Custo: +12% sobre a propagação a 10 m. Sem a grelha antiga (~17 s), a
   simulação fica mais rápida do que antes.
 - Interface: camadas "Classe" (Alexander / Andrews & Rothermel) e

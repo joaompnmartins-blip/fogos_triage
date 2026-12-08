@@ -49,10 +49,13 @@ from .extincao import DESCRICOES, ESQUEMA_OMISSAO, ESQUEMAS, chama_de_intensidad
 # cálculo, na resolução fina. ~310 bytes por célula → ~6 MB no máximo.
 MAX_CELULAS_SAIDA = 20_000
 
-# Posição de um ponto na frente pela razão R_local / R_cabeça: a cabeça
-# avança perto da ROS de Rothermel, a cauda muito abaixo (numa elipse com
-# LB = 2 a cauda vai a ~7% da cabeça). Com vento fraco (LB ≈ 1) a frente
-# toda é "cabeça", o que é fisicamente certo.
+# Posição de um ponto na frente pela razão R_local / R_máx, com R_máx a
+# velocidade do ponto mais rápido da frente nesse instante: cabeça ≥ 0.6,
+# flancos 0.2–0.6, cauda abaixo (numa elipse com LB = 2 a cauda vai a ~7%
+# da cabeça). Com vento fraco (LB ≈ 1) a frente toda é "cabeça", o que é
+# fisicamente certo. Enquanto houver frente ativa há sempre cabeça.
+# (A 1.ª versão comparava com a ROS potencial do próprio ponto; com vento
+# fraco nenhum ponto chegava a 0.2 e a cabeça e os flancos ficavam vazios.)
 RAZAO_CABECA = 0.6
 RAZAO_CAUDA = 0.2
 
@@ -377,7 +380,8 @@ def _resumo_frente(frente: Frente) -> dict:
     n_total = frente.x.size
     out = {"parada_pct": round(100.0 * (~ativa).sum() / n_total, 1)}
     fli = frente.fli[ativa]
-    razao = np.divide(frente.ros[ativa], frente.ros_cabeca[ativa])
+    ros = frente.ros[ativa]
+    razao = ros / ros.max() if ros.size and ros.max() > 0 else np.zeros_like(ros)
     cabeca = razao >= RAZAO_CABECA
     flanco = (razao >= RAZAO_CAUDA) & ~cabeca
     for esq, limiares in ESQUEMAS.items():
