@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { BASEMAP_LABEL, FUEL_MODEL_MIN_ZOOM } from '../basemaps'
 import {
   COLOR_LABELS, COLOR_STOPS, ARRIVAL_LABELS, ESQUEMA_LABELS,
-  perimStyle, arrowsHour, hasArrivalGrid, classStops, arrivalStops,
+  perimStyle, arrowsHour, hasArrivalGrid, classStops, arrivalStops, periodoAtual,
 } from './SimulationMapLayers'
 import { CollapsibleLegend, LegendRows, FuelModelLegendRows } from './SimulationPanels'
 
@@ -56,6 +56,10 @@ function OpacityRow({ label, value, onChange }) {
   )
 }
 
+function fmtHora(v) {
+  return String(Math.round(v * 100) / 100).replace('.', ',')
+}
+
 export function SimulationOverlayControls({
   basemap, setBasemap,
   showFuelModel, setShowFuelModel, fuelModelOpacity, setFuelModelOpacity, mapZoom,
@@ -63,6 +67,7 @@ export function SimulationOverlayControls({
   showArrows, setShowArrows,
   visiblePerimeters, togglePerimeter,
   esquema, setEsquema, hora, setHora,
+  periodo = false, setPeriodo = () => {},
 }) {
   // Combustível fechada por omissão (tabela de referência de 22 linhas);
   // a de outputs aberta, porque são só 5 classes e sem ela não se lê o
@@ -70,7 +75,7 @@ export function SimulationOverlayControls({
   const [fuelLegendOpen, setFuelLegendOpen] = useState(false)
   const [outputLegendOpen, setOutputLegendOpen] = useState(true)
 
-  const arrowsT = result ? arrowsHour(result, visiblePerimeters) : null
+  const arrowsT = result ? arrowsHour(result, visiblePerimeters, { hora, periodo }) : null
   // Grelha à hora de chegada (resultados desde 2026-12): camadas de classe
   // e de chegada e seletor de hora. Resultados antigos só têm ROS/FLI/Chama.
   const arrival = hasArrivalGrid(result)
@@ -186,26 +191,63 @@ export function SimulationOverlayControls({
 
             {arrival && (
               <Section>
-                {/* Seletor de hora: só as células que já tinham ardido. */}
-                <div style={{
-                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                  fontSize: 9, color: 'var(--muted)', fontFamily: 'var(--font-mono)',
-                }}>
-                  <span>ARDIDO ATÉ {hora == null ? 'AO FIM' : `t=${String(hora).replace('.', ',')}h`}</span>
-                  {hora != null && (
-                    <button className="btn btn-ghost" style={{ fontSize: 8, padding: '1px 5px' }}
-                      onClick={() => setHora(null)}>
-                      fim
+                {/* Acumulado: tudo o que ardeu até t. Por período: só as
+                    células que arderam nesse intervalo entre perímetros,
+                    com os valores à hora de chegada (as anteriores a
+                    cinzento-escuro); as setas e perímetros seguem-no. */}
+                <div style={{ display: 'flex', gap: 3, marginBottom: 5 }}>
+                  {[[false, 'ACUMULADO'], [true, 'POR PERÍODO']].map(([v, label]) => (
+                    <button key={label} className={`btn btn-ghost${periodo === v ? ' active' : ''}`}
+                      style={{ fontSize: 8, padding: '2px 4px', flex: 1 }}
+                      onClick={() => { setPeriodo(v); setHora(null) }}>
+                      {label}
                     </button>
-                  )}
+                  ))}
                 </div>
-                <input type="range" min={0} max={durationH} step={durationH > 6 ? 0.5 : 0.25}
-                  value={hora == null ? durationH : hora}
-                  onChange={e => {
-                    const v = parseFloat(e.target.value)
-                    setHora(v >= durationH ? null : v)
-                  }}
-                  style={{ width: '100%', cursor: 'pointer', marginTop: 4 }} />
+                {periodo ? (() => {
+                  const per = result.periodos
+                  const p = periodoAtual(result, hora)
+                  const i = Math.max(0, per.indexOf(p))
+                  return (
+                    <>
+                      <div style={{
+                        display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                        fontSize: 9, color: 'var(--muted)', fontFamily: 'var(--font-mono)',
+                      }}>
+                        <span>PERÍODO {fmtHora(p.t0_h)}–{fmtHora(p.t1_h)} h</span>
+                        <span>{i + 1}/{per.length}</span>
+                      </div>
+                      <input type="range" min={0} max={per.length - 1} step={1} value={i}
+                        onChange={e => {
+                          const k = parseInt(e.target.value, 10)
+                          setHora(k >= per.length - 1 ? null : per[k].t1_h)
+                        }}
+                        style={{ width: '100%', cursor: 'pointer', marginTop: 4 }} />
+                    </>
+                  )
+                })() : (
+                  <>
+                    <div style={{
+                      display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                      fontSize: 9, color: 'var(--muted)', fontFamily: 'var(--font-mono)',
+                    }}>
+                      <span>ARDIDO ATÉ {hora == null ? 'AO FIM' : `t=${fmtHora(hora)}h`}</span>
+                      {hora != null && (
+                        <button className="btn btn-ghost" style={{ fontSize: 8, padding: '1px 5px' }}
+                          onClick={() => setHora(null)}>
+                          fim
+                        </button>
+                      )}
+                    </div>
+                    <input type="range" min={0} max={durationH} step={durationH > 6 ? 0.5 : 0.25}
+                      value={hora == null ? durationH : hora}
+                      onChange={e => {
+                        const v = parseFloat(e.target.value)
+                        setHora(v >= durationH ? null : v)
+                      }}
+                      style={{ width: '100%', cursor: 'pointer', marginTop: 4 }} />
+                  </>
+                )}
               </Section>
             )}
 

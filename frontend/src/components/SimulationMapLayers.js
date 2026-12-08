@@ -121,9 +121,30 @@ function _colorExpr(layer, { esquema, durationH, extincao }) {
   return ['case', ['has', 'inicial'], INICIAL_COLOR, expr]
 }
 
+// Modo "por período": só as células que arderam no período (t0, t1] ficam
+// com cor; as que arderam antes ficam a cinzento-escuro, como contexto.
+const ANTERIOR_COLOR = '#374151'
+
+// Período escolhido no seletor (result.periodos, um por intervalo entre
+// perímetros). `hora` é o fim do período; null = o último.
+export function periodoAtual(result, hora) {
+  const per = result?.periodos || []
+  if (!per.length) return null
+  if (hora == null) return per[per.length - 1]
+  return per.find(p => hora <= p.t1_h + 1e-9) || per[per.length - 1]
+}
+
+function _fillColor(result, { layer, esquema, hora, periodo }) {
+  const expr = _colorExpr(layer, { esquema, durationH: result.meta?.duration_h, extincao: result.extincao })
+  const p = periodo ? periodoAtual(result, hora) : null
+  return p ? ['case', ['<=', ['coalesce', ['get', 't_h'], 0], p.t0_h + 1e-9], ANTERIOR_COLOR, expr] : expr
+}
+
 // Seletor de hora: só as células que arderam até `hora` (null = todas).
-function _pixelFilter(hora) {
-  return hora == null ? null : ['<=', ['coalesce', ['get', 't_h'], 0], hora]
+// No modo por período, até ao fim do período escolhido.
+function _pixelFilter(result, { hora, periodo }) {
+  const t = periodo ? periodoAtual(result, hora)?.t1_h ?? hora : hora
+  return t == null ? null : ['<=', ['coalesce', ['get', 't_h'], 0], t + 1e-9]
 }
 
 // Rampa sequencial (tempo decorrido é uma grandeza ordenada) — um único
@@ -229,6 +250,12 @@ export function spreadArrowsToFeatureCollection(
 // Com o seletor "ardido até t" (hora != null), os perímetros posteriores
 // também se escondem: senão continuavam a pintar a área que a grelha já
 // escondeu.
+// Perímetros visíveis até à hora escolhida (no modo por período, até ao
+// fim do período).
+function _horaPerimetros(result, { hora, periodo }) {
+  return periodo ? periodoAtual(result, hora)?.t1_h ?? hora : hora
+}
+
 function _perimVisibility(visiblePerimeters, t_h, hora) {
   if (hora != null && t_h > hora + 1e-9) return 'none'
   return (visiblePerimeters && !visiblePerimeters.has(t_h)) ? 'none' : 'visible'
@@ -238,19 +265,23 @@ function _perimVisibility(visiblePerimeters, t_h, hora) {
 // visíveis. Um campo de setas por hora sobreposto a outro seria ilegível,
 // por isso mostra-se um só — e amarrá-lo ao selector de perímetros já
 // existente evita mais um controlo num painel que já está cheio.
-export function arrowsHour(result, visiblePerimeters) {
+// Com o seletor de hora/período ativo, as setas seguem-no: a hora do último
+// perímetro até ao fim do período (ou até `hora`), como a grelha.
+export function arrowsHour(result, visiblePerimeters, { hora = null, periodo = false } = {}) {
+  const limite = periodo && hasArrivalGrid(result) ? periodoAtual(result, hora)?.t1_h : hora
   const hours = result.perimeters.map(p => p.t_h)
     .filter(t => !visiblePerimeters || visiblePerimeters.has(t))
+    .filter(t => limite == null || t <= limite + 1e-9)
   return hours.length ? Math.max(...hours) : null
 }
 
 // Resultados antigos (gravados antes das setas passarem a ser por hora)
 // não têm `t_h` nas feições — nesse caso não se filtra nada, senão as
 // setas desapareciam por completo ao reabrir uma simulação já guardada.
-function _arrowFilter(result, visiblePerimeters) {
+function _arrowFilter(result, visiblePerimeters, tempo) {
   const tagged = result.spread_arrows?.features?.some(f => f.properties?.t_h != null)
   if (!tagged) return null
-  const hour = arrowsHour(result, visiblePerimeters)
+  const hour = arrowsHour(result, visiblePerimeters, tempo)
   return hour == null ? ['==', ['literal', 1], 0] : ['==', ['get', 't_h'], hour]
 }
 
@@ -260,7 +291,9 @@ function _arrowFilter(result, visiblePerimeters) {
 // inevitável nesse caso). Para simples mudanças de camada/transparência/
 // visibilidade sobre o MESMO result, usar updateSimulationLayerStyle —
 // muito mais barato (não mexe em sources).
-export function initSimulationLayers(map, result, { layer, opacity, visiblePerimeters, showArrows, esquema, hora }) {
+export function initSimulationLayers(map, result, { layer, opacity, visiblePerimeters, showArrows, esquema, hora, periodo = false }) {
+  const tempo = { hora, periodo: periodo && hasArrivalGrid(result) }
+  const horaPerim = _horaPerimetros(result, tempo)
   // getLayer/getSource + removeLayer/removeSource, não try/catch: o
   // MapLibre não lança excepção para um id inexistente, dispara um evento
   // 'error' interno que é impresso na consola quando não há listener —
@@ -273,14 +306,14 @@ export function initSimulationLayers(map, result, { layer, opacity, visiblePerim
 
   if (result.pixel_grid) {
     map.addSource('sim-pixels', { type: 'geojson', data: result.pixel_grid })
-    const pixelFilter = _pixelFilter(hora)
+    const pixelFilter = _pixelFilter(result, tempo)
     map.addLayer({
       id: 'sim-pixels-fill',
       type: 'fill',
       source: 'sim-pixels',
       ...(pixelFilter ? { filter: pixelFilter } : {}),
       paint: {
-        'fill-color': _colorExpr(layer, { esquema, durationH: result.meta?.duration_h, extincao: result.extincao }),
+        'fill-color': _fillColor(result, { layer, esquema, ...tempo }),
         'fill-opacity': opacity,
       },
     })
@@ -291,7 +324,7 @@ export function initSimulationLayers(map, result, { layer, opacity, visiblePerim
       type: 'geojson',
       data: spreadArrowsToFeatureCollection(result.spread_arrows.features),
     })
-    const arrowFilter = _arrowFilter(result, visiblePerimeters)
+    const arrowFilter = _arrowFilter(result, visiblePerimeters, tempo)
     map.addLayer({
       id: 'sim-arrows-line',
       type: 'line',
@@ -315,7 +348,7 @@ export function initSimulationLayers(map, result, { layer, opacity, visiblePerim
   result.perimeters.forEach(({ t_h, geojson }, i) => {
     const style = perimStyle(i, result.perimeters.length)
     const id = `perim-${t_h}h`
-    const visibility = _perimVisibility(visiblePerimeters, t_h, hora)
+    const visibility = _perimVisibility(visiblePerimeters, t_h, horaPerim)
     map.addSource(id, { type: 'geojson', data: geojson })
     map.addLayer({
       id: `${id}-fill`,
@@ -341,21 +374,22 @@ export function initSimulationLayers(map, result, { layer, opacity, visiblePerim
 // remove/adiciona sources ou layers. Usar para qualquer mudança que não
 // seja um novo `result` (trocar camada ROS/FLI/Chama, arrastar o slider
 // de transparência, mostrar/esconder perímetros, ligar/desligar setas).
-export function updateSimulationLayerStyle(map, result, { layer, opacity, visiblePerimeters, showArrows, esquema, hora }) {
+export function updateSimulationLayerStyle(map, result, { layer, opacity, visiblePerimeters, showArrows, esquema, hora, periodo = false }) {
+  const tempo = { hora, periodo: periodo && hasArrivalGrid(result) }
+  const horaPerim = _horaPerimetros(result, tempo)
   if (map.getLayer('sim-pixels-fill')) {
-    map.setPaintProperty('sim-pixels-fill', 'fill-color',
-      _colorExpr(layer, { esquema, durationH: result.meta?.duration_h, extincao: result.extincao }))
+    map.setPaintProperty('sim-pixels-fill', 'fill-color', _fillColor(result, { layer, esquema, ...tempo }))
     map.setPaintProperty('sim-pixels-fill', 'fill-opacity', opacity)
-    map.setFilter('sim-pixels-fill', _pixelFilter(hora))
+    map.setFilter('sim-pixels-fill', _pixelFilter(result, tempo))
   }
   if (map.getLayer('sim-arrows-line')) {
     map.setLayoutProperty('sim-arrows-line', 'visibility', showArrows ? 'visible' : 'none')
     // Trocar de hora é só um setFilter — a source fica intacta.
-    const arrowFilter = _arrowFilter(result, visiblePerimeters)
+    const arrowFilter = _arrowFilter(result, visiblePerimeters, tempo)
     if (arrowFilter) map.setFilter('sim-arrows-line', arrowFilter)
   }
   for (const { t_h } of result.perimeters) {
-    const visibility = _perimVisibility(visiblePerimeters, t_h, hora)
+    const visibility = _perimVisibility(visiblePerimeters, t_h, horaPerim)
     const fillId = `perim-${t_h}h-fill`
     const lineId = `perim-${t_h}h-line`
     if (map.getLayer(fillId)) map.setLayoutProperty(fillId, 'visibility', visibility)

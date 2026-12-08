@@ -196,6 +196,8 @@ export default function SimuladorLivreView({ apiKey, theme }) {
   // Esquema das classes de extinção e hora do seletor (null = fim).
   const [esquema, setEsquema] = useState('alexander')
   const [hora, setHora] = useState(null)
+  // Seletor por período (true) ou acumulado (false); ver SimulationOverlayControls.
+  const [periodo, setPeriodo] = useState(true)
   const [opacity, setOpacity] = useState(0.75)
   const [durationH, setDurationH] = useState(3)
   const [startTime, setStartTime] = useState('')
@@ -287,7 +289,7 @@ export default function SimuladorLivreView({ apiKey, theme }) {
       } catch { /* estilo pode ainda estar a assentar; a ref mantém-se */ }
     }
     addFuelModelLayer(map, { visible: showFuelModelRef.current, opacity: fuelModelOpacityRef.current })
-    if (result) initSimulationLayers(map, result, { layer, opacity, visiblePerimeters, showArrows, esquema, hora })
+    if (result) initSimulationLayers(map, result, { layer, opacity, visiblePerimeters, showArrows, esquema, hora, periodo })
   }
 
   useEffect(() => {
@@ -373,7 +375,7 @@ export default function SimuladorLivreView({ apiKey, theme }) {
   useEffect(() => {
     const map = mapRef.current
     if (!map || !result) return
-    const onReady = () => initSimulationLayers(map, result, { layer, opacity, visiblePerimeters, showArrows, esquema, hora })
+    const onReady = () => initSimulationLayers(map, result, { layer, opacity, visiblePerimeters, showArrows, esquema, hora, periodo })
     if (map.isStyleLoaded()) onReady()
     else map.once('styledata', onReady)
     // Só aqui (resultado novo), não no 'style.load': trocar de basemap não
@@ -386,8 +388,8 @@ export default function SimuladorLivreView({ apiKey, theme }) {
   useEffect(() => {
     const map = mapRef.current
     if (!map || !result || !map.isStyleLoaded()) return
-    updateSimulationLayerStyle(map, result, { layer, opacity, visiblePerimeters, showArrows, esquema, hora })
-  }, [layer, opacity, visiblePerimeters, showArrows, esquema, hora]) // eslint-disable-line
+    updateSimulationLayerStyle(map, result, { layer, opacity, visiblePerimeters, showArrows, esquema, hora, periodo })
+  }, [layer, opacity, visiblePerimeters, showArrows, esquema, hora, periodo]) // eslint-disable-line
 
   function togglePerimeter(t_h) {
     setVisiblePerimeters(prev => {
@@ -600,6 +602,7 @@ export default function SimuladorLivreView({ apiKey, theme }) {
           showArrows={showArrows} setShowArrows={setShowArrows}
           visiblePerimeters={visiblePerimeters} togglePerimeter={togglePerimeter}
           esquema={esquema} setEsquema={setEsquema} hora={hora} setHora={setHora}
+          periodo={periodo} setPeriodo={setPeriodo}
         />
       </div>
 
