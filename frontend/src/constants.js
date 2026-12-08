@@ -125,6 +125,21 @@ export function fmtTime(iso) {
   return d.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' })
 }
 
+// ISO (UTC) → valor de <input type="datetime-local"> na hora de Lisboa
+// ("AAAA-MM-DDTHH:MM"). A API lê um start_time sem fuso como hora de
+// Lisboa (lisboa_para_utc), por isso o seletor tem de estar nesse fuso,
+// seja qual for o fuso do browser.
+export function isoParaLisboaLocal(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (isNaN(d)) return ''
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Lisbon', hourCycle: 'h23',
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  }).formatToParts(d).map(x => [x.type, x.value]))
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`
+}
+
 export function fmtDateTime(iso) {
   if (!iso) return '—'
   const d = new Date(iso)

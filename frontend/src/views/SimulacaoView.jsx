@@ -3,7 +3,7 @@ import { useParams, Link } from 'react-router-dom'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { fetchFireDetail, postSimulate, getSimulationJob, fetchFuelModelAt } from '../api'
-import { fmt, fmtDateTime, FUEL_MOISTURE_SCENARIO_LABEL } from '../constants'
+import { fmt, fmtDateTime, isoParaLisboaLocal, FUEL_MOISTURE_SCENARIO_LABEL } from '../constants'
 import {
   msToKmh,
   initSimulationLayers, updateSimulationLayerStyle, hasArrivalGrid, fitToResult,
@@ -83,7 +83,11 @@ export default function SimulacaoView({ apiKey, theme }) {
 
   useEffect(() => {
     fetchFireDetail(apiKey, fireId)
-      .then(setFire)
+      .then(f => {
+        setFire(f)
+        // Por omissão, a simulação começa à hora de início da fogos.pt.
+        setStartTime(isoParaLisboaLocal(f.started_at))
+      })
       .catch(e => setError(e.message))
   }, [apiKey, fireId])
 
@@ -344,15 +348,25 @@ export default function SimulacaoView({ apiKey, theme }) {
             <div style={{ fontFamily: 'var(--font-mono)', fontSize: 9, color: 'var(--muted)', marginBottom: 4 }}>
               INÍCIO DA SIMULAÇÃO
             </div>
-            <input
-              type="datetime-local"
-              className="form-input"
-              style={{ fontSize: 12, padding: '5px 8px' }}
-              value={startTime}
-              disabled={isRunning || !!weatherStreamFilename}
-              title={weatherStreamFilename ? 'Weather Stream já tem a sua própria linha do tempo' : 'Vazio = agora'}
-              onChange={e => setStartTime(e.target.value)}
-            />
+            <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+              <input
+                type="datetime-local"
+                className="form-input"
+                style={{ fontSize: 12, padding: '5px 8px' }}
+                value={startTime}
+                disabled={isRunning || !!weatherStreamFilename}
+                title={weatherStreamFilename ? 'Weather Stream já tem a sua própria linha do tempo' : 'Vazio = agora'}
+                onChange={e => setStartTime(e.target.value)}
+              />
+              {fire.started_at && startTime !== isoParaLisboaLocal(fire.started_at) && (
+                <button className="btn btn-ghost" style={{ fontSize: 9, padding: '4px 6px', whiteSpace: 'nowrap' }}
+                  disabled={isRunning || !!weatherStreamFilename}
+                  title={`Repor a hora de início da ocorrência (fogos.pt): ${fmtDateTime(fire.started_at)}`}
+                  onClick={() => setStartTime(isoParaLisboaLocal(fire.started_at))}>
+                  ↺ Início da ocorrência
+                </button>
+              )}
+            </div>
           </div>
 
           <div>
