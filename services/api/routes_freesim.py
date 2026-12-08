@@ -266,7 +266,13 @@ async def _run_free_simulation(
         # Variante borda_chuva (lfmc_borda_chuva): depois de 29/09 o
         # herbáceo só reverdece com 50 mm de chuva — a melhor variante da
         # validação PT-FireSprd.
-        fmc_date = start_time or datetime.now(timezone.utc)
+        # Com Weather Stream, a data é a do próprio ficheiro (1.ª linha): é
+        # a linha do tempo da simulação. Sem isto, um .WXS de um incêndio de
+        # verão corria com o combustível vivo de hoje.
+        if weather_stream_text and raw_hourly:
+            fmc_date = raw_hourly[0].timestamp
+        else:
+            fmc_date = start_time or datetime.now(timezone.utc)
         live_h_pct, live_w_pct = None, None
         serie_chuva = await fetch_precipitation_daily(lat, lon, fmc_date)
         if serie_chuva is not None:

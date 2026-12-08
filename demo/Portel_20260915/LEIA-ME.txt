@@ -1,0 +1,17 @@
+Demonstração: Herdade Cortes Valentes (Monte do Trigo, Portel, Évora)
+Código 20261314087. Alerta 15/09/2026 15:31. Área final 1228 ha. Extinção 16/09/2026 20:00.
+Ignição 38.36740, -7.71697.
+
+Simulador Livre:
+1. "Importar" → ignicao.geojson (ponto de ignição).
+2. Weather Stream (.WXS) → meteo_rajadas.wxs. A hora 0 é 15/09 16:00
+   (hora local); o ficheiro cobre 30 h. O vento já é a rajada: a opção
+   "Usar rajadas" não se aplica com .WXS. meteo_sustentado.wxs tem o vento médio.
+3. Humidades iniciais (.FMS): opcional. Sem .FMS, as mortas seguem a meteorologia
+   hora a hora (Simard) e as vivas vêm da climatologia para a data do .WXS.
+   Com humidades.fms ficam fixas em toda a simulação (sem a subida noturna):
+   2/3/4 % mortas, 30/71 % vivas.
+4. Duração: 6 h para uma demonstração rápida; até 24 h a 10 m (alguns minutos);
+   acima de 24 h corre a 30 m.
+
+Meteorologia: reanálise ERA5 (arquivo Open-Meteo) no ponto de ignição.

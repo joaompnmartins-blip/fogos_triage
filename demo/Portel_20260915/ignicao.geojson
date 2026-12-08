@@ -1,0 +1,20 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "nome": "Portel_20260915",
+    "alerta": "2026-09-15T15:31:00",
+    "area_final_ha": 1227.7
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -7.716975,
+     38.367399
+    ]
+   }
+  }
+ ]
+}
