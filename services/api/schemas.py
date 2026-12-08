@@ -303,7 +303,9 @@ def _check_no_fuel_moisture_override_conflict(self):
 class SimulationRequest(BaseModel):
     """Pedido de simulação ForeFire."""
     fire_id: str
-    duration_h: float = Field(default=3.0, ge=0.5, le=24.0)
+    # Até 72 h (simulation.DURACAO_MAX_H); acima de 24 h a resolução por
+    # omissão passa a 30 m (simulation.RESOLUCAO_LONGA_M).
+    duration_h: float = Field(default=3.0, ge=0.5, le=72.0)
     # Override de meteo (se ausente, usa-se a meteo da ocorrência)
     wind_speed_ms: Optional[float] = None
     wind_direction_deg: Optional[float] = None
@@ -424,7 +426,9 @@ class FreeSimulationRequest(BaseModel):
     """Pedido de simulação livre — ignição definida pelo utilizador."""
     # Lista de (lat, lon); 1 ponto = ignição pontual, 2+ = linha de ignição
     ignition_points: list[tuple[float, float]] = Field(min_length=1, max_length=50)
-    duration_h: float = Field(default=3.0, ge=0.5, le=24.0)
+    # Até 72 h (simulation.DURACAO_MAX_H); acima de 24 h a resolução por
+    # omissão passa a 30 m (simulation.RESOLUCAO_LONGA_M).
+    duration_h: float = Field(default=3.0, ge=0.5, le=72.0)
     # Usa a velocidade de rajada (Open-Meteo) em vez do vento sustentado
     # em todas as horas da simulação — ver fogos_triage.triage.gust_weather
     use_gusts: bool = True

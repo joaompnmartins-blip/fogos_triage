@@ -365,10 +365,14 @@ export function PeriodsTable({ periodos, extincao, esquema }) {
   )
 }
 
-export function DurationSelect({ value, onChange, options = [1, 2, 3, 6, 12, 24] }) {
+// Até 72 h (S2). Acima de 24 h o simulador corre a 30 m por omissão em vez
+// de 10 m (simulation.RESOLUCAO_LONGA_M), para o tempo de cálculo não
+// passar de alguns minutos; a paragem em "Em Resolução" encurta a maioria.
+export function DurationSelect({ value, onChange, options = [1, 2, 3, 6, 12, 24, 36, 48, 72] }) {
   return (
     <select className="form-input" value={value}
       style={{ fontSize: 12, padding: '5px 8px' }}
+      title="Acima de 24 h a simulação corre a 30 m (até 24 h, 10 m)"
       onChange={e => onChange(parseInt(e.target.value, 10))}>
       {options.map(h => (
         <option key={h} value={h}>{h}h</option>

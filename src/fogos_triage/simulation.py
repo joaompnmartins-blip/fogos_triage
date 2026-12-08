@@ -80,8 +80,19 @@ MAX_PERIMETER_VERTICES = 3000
 PERIM_COARSEN_FACTOR = 1.5
 
 # Candidatos a horas de snapshot do perímetro — filtrados por <= duration_h
-# (mais duration_h no fim, se ainda não incluída). Cobre durações até 24h.
-SNAPSHOT_HOURS_CANDIDATES = [1.0, 2.0, 3.0, 6.0, 9.0, 12.0, 18.0, 24.0]
+# (mais duration_h no fim, se ainda não incluída). Cobre durações até 72h.
+SNAPSHOT_HOURS_CANDIDATES = [1.0, 2.0, 3.0, 6.0, 9.0, 12.0, 18.0, 24.0, 36.0, 48.0, 60.0, 72.0]
+
+# Simulações longas (S2, PORTUGAL_PLAN.md). Até 72 h: na produção
+# (alto_minho, 2026-12-08), dos 44 fogos com pico ≥ 200 operacionais o p95
+# até "Em Resolução" é 49.5 h e só um passa as 72 h (85.8 h).
+DURACAO_MAX_H = 72.0
+# Acima de 24 h, a resolução por omissão (perímetro e grelha) passa de a
+# nativa (10 m) a 30 m: a 10 m, Portel (28.5 h) levava ~5 min contra
+# ~50 s a 30 m, e 30 m é a resolução da validação PT-FireSprd. Até 24 h
+# fica a nativa. Só se aplica quando o chamador não fixa a resolução.
+DURACAO_LONGA_H = 24.0
+RESOLUCAO_LONGA_M = 30.0
 
 
 # ---------------------------------------------------------------------------
@@ -1312,12 +1323,13 @@ def run_simulation_sync(
     `LandscapeReader.__init__`).
 
     `resolution_m`: célula da grelha à hora de chegada (grelha_chegada.py);
-    se None (default), a resolução nativa do landscape file (10m). A
+    se None (default), a resolução nativa do landscape file (10m), ou
+    RESOLUCAO_LONGA_M acima de DURACAO_LONGA_H. A
     grelha só cobre o que arde; se o GeoJSON passar MAX_CELULAS_SAIDA,
     sai agregado (`meta.grid_output_resolution_m`). Não mexe no perímetro.
 
     `distance_resolution_m`: se None (default), usa também a resolução
-    nativa do landscape file. Controla o espaçamento dos vértices do
+    nativa do landscape file (RESOLUCAO_LONGA_M acima de DURACAO_LONGA_H). Controla o espaçamento dos vértices do
     perímetro e o timestep dinâmico da propagação (FARSITE "distance
     resolution") — independente de `resolution_m`/`bbox_km`, já que a
     propagação não é limitada pelo bbox. Sujeito a `MAX_PERIMETER_VERTICES`
@@ -1346,9 +1358,12 @@ def run_simulation_sync(
     requested_distance_resolution_m = distance_resolution_m
 
     with LandscapeReader(rasters=rasters, multiband_path=multiband_path) as reader:
-        effective_resolution_m = resolution_m if resolution_m is not None else reader.native_resolution_m
+        omissao_m = reader.native_resolution_m
+        if duration_h > DURACAO_LONGA_H:
+            omissao_m = max(omissao_m, RESOLUCAO_LONGA_M)
+        effective_resolution_m = resolution_m if resolution_m is not None else omissao_m
         effective_distance_resolution_m = (
-            distance_resolution_m if distance_resolution_m is not None else reader.native_resolution_m
+            distance_resolution_m if distance_resolution_m is not None else omissao_m
         )
 
         if ignition_polygon is not None:

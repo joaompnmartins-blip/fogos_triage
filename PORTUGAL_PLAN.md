@@ -58,9 +58,9 @@ Ponto de partida:
   - rajadas + LFMC borda_chuva + LB `alexander_10m`;
   - copas desligadas no simulador até rever o teto de CBD (0.45);
   - na triagem, as copas ficam.
-- **S2 — Paragem em "Em Resolução"** (feito, por commitar).
-  - Subir o limite de duração de 24 h (há fogos com 86 h até "Em
-    Resolução").
+- **S2 — Paragem em "Em Resolução"** (feito).
+  - Limite de duração subido para 72 h, com 30 m acima de 24 h (FEITO
+    2026-12-08; ver CLAUDE.md, "Simulador: omissões").
 - **S3 — Direção incerta com vento < 3 m/s:** pequeno conjunto (±30–45°)
   ou um aviso no resultado.
 - **S4 — Combate C1 v2** (fora da versão `portugal`; decisão 2026-12-05):

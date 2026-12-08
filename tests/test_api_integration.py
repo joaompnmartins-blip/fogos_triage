@@ -299,6 +299,15 @@ with TestClient(app) as client:
     r = client.post("/simulate", json={"fire_id": "inexistente"}, headers=AUTH)
     check(f"ocorrência inexistente -> 404 (got {r.status_code})", r.status_code == 404)
 
+    print("\n=== 10. Duração até 72 h (S2) ===")
+    r = client.post("/simulate", json={"fire_id": "20260674022", "duration_h": 72.0}, headers=AUTH)
+    check(f"72 h -> 202 (got {r.status_code})", r.status_code == 202)
+    r = client.post("/simulate", json={"fire_id": "20260674022", "duration_h": 73.0}, headers=AUTH)
+    check(f"73 h -> 422 (got {r.status_code})", r.status_code == 422)
+    r = client.post("/free-simulate", json={"ignition_points": [[39.5, -8.0]], "duration_h": 73.0},
+                    headers=AUTH)
+    check(f"livre 73 h -> 422 (got {r.status_code})", r.status_code == 422)
+
 
 print(f"\n{'='*40}")
 print(f"RESULTADO: {passed} passados, {failed} falhados")

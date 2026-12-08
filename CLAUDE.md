@@ -54,7 +54,7 @@ docker compose up api -d --build
 
 # Testes que não precisam de Postgres
 python tests/test_pipeline.py
-python tests/test_api_integration.py    # 36 testes
+python tests/test_api_integration.py    # 39 testes
 
 # Testes que precisam de Postgres a correr
 export DATABASE_URL=postgresql://localhost/fogos
@@ -234,6 +234,12 @@ CSV. Sem esse limite a harmónica extrapola para −354% em Janeiro.
   foi assim que foi validada contra o SGIF.
 - `scripts/validacao_ptfiresprd/perimetros.py` mantém `--lb
   anderson_meia_chama` por omissão, para os nomes das saídas não mudarem.
+- **Duração até 72 h** (`DURACAO_MAX_H`; opções 1–24, 36, 48, 72 h). Na
+  produção, dos fogos com pico ≥ 200 operacionais o p95 até "Em
+  Resolução" é 49.5 h e só um passa as 72 h. Acima de 24 h, sem
+  resolução fixada, o simulador corre a 30 m (`RESOLUCAO_LONGA_M`): a
+  10 m, 28.5 h levavam ~5 min; a 30 m, 72 h num fogo de 6 500 ha levam
+  ~6 min. Até 24 h fica a nativa (10 m). Perímetros até às 72 h.
 
 ## Simulação a partir da ocorrência: ignição editável (F2)
 
